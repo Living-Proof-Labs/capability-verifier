@@ -27,7 +27,7 @@ def test_a_result_document_is_stored_and_not_called_not_run(tmp_path):
     )
     collect(bundle, downloads)
     assert "integrity_not_run" not in bundle["assessment"]
-    assert integrity_report_lines(bundle) == ["Run Integrity: PASS"]
+    assert integrity_report_lines(bundle) == ["Run Integrity: can be trusted"]
     assert _robot_grades(bundle) == grades
 
 

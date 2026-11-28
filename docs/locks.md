@@ -867,13 +867,14 @@ how the result is shown and never what is stored:
 
 | Label | When | Stored as |
 | --- | --- | --- |
-| `PASS` | the evaluator ran and the check passed | `test_system_status` `COMPLETED` |
-| `FAILED` | the evaluator ran and the check failed | `ERROR` (or `success: false`) |
+| `can be trusted` | the evaluator ran and the check passed | `test_system_status` `COMPLETED` |
+| `can't be trusted` | the evaluator ran and the check failed | `ERROR` (or `success: false`) |
 | `REFUSED: <message>` | the loader recorded a refusal; the reason is its note | `assessment.integrity_not_run` with `refused: true` |
 | `NOT RUN (<job result>)` | the loader recorded a missing result that was not a refusal | `assessment.integrity_not_run` |
 
 Any other stored status (`INCONCLUSIVE`, or one a later evaluator adds) is shown as it is. A
-`PASS` line reads `Run Integrity: PASS`. A refusal and a failure that left no result read
+passing line reads `Run Integrity: can be trusted`, the same words as the reporter's Run
+Integrity panel. A refusal and a failure that left no result read
 differently because the loader's note is the reason. The reason ends in a full
 stop before "The run is INCONCLUSIVE", and is backslash-escaped in `report.md` and HTML-escaped in
 `report.html`; `report.txt` shows it as it is. Markdown escaping covers backslash, backtick,
