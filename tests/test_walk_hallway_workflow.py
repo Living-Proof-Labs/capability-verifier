@@ -463,12 +463,6 @@ def test_scenario_evaluator_is_a_parallel_job_and_the_report_collects_by_pattern
     # The download names the configuration, not an evaluator. A second job is another upload.
     after = STEPS[STEPS.index(pattern) :]
     assert "livingproof-scenario" not in after[:240]
-    start = WORKFLOW.index("<<'COLLECT'\n") + len("<<'COLLECT'\n")
-    end = WORKFLOW.index("\n          COLLECT\n", start)
-    indent = "          "
-    extracted = "\n".join(line.removeprefix(indent) for line in WORKFLOW[start:end].splitlines())
-    source = (Path(__file__).parents[1] / "src/capability_verifier/collect.py").read_text()
-    assert extracted + "\n" == source
 
 
 # The verify job's catalog step. fetch_hallway_specs.py --from reads the evidence
@@ -563,11 +557,11 @@ def test_report_collects_with_media_on_and_with_media_off():
     assert "needs.scenario-evaluator.result == 'success'" in report_head
     pattern = "evaluator-results-*-${{ matrix.configuration }}"
     assert pattern in report
-    assert report.index("<<'COLLECT'") < report.index("livingproof-capability-report render")
+    assert report.index(_COLLECTOR_CALL) < report.index("livingproof-capability-report render")
     # Links stay optional when media is off. Collection does not.
     assert "if: needs.media.result == 'success'" in report
     collect_step = report[
-        report.index("- name: Append each evaluator") : report.index("<<'COLLECT'")
+        report.index("- name: Append each evaluator") : report.index(_COLLECTOR_CALL)
     ]
     assert "if:" not in collect_step
 
@@ -641,22 +635,21 @@ def _step(name):
     return "\n".join(lines) + "\n"
 
 
-# scenario.yml keeps this path. Tests that execute the step rewrite it.
-_SHARED_COLLECTOR = "/tmp/collect_evaluator_results.py"
+# The report job runs collect.py from the workflow-source checkout. Tests that execute a
+# report step put the repository's file at that path under the job directory.
+_COLLECTOR_CALL = "python3 workflow-src/src/capability_verifier/collect.py"
 
 
-def _isolated_collector(script: str, directory: Path) -> str:
-    """Point the inlined collector at a file under ``directory``.
+def _checkout_collector(script: str, directory: Path) -> str:
+    """Provide ``directory/workflow-src/src/capability_verifier/collect.py`` for ``script``.
 
-    The workflow step keeps ``/tmp/collect_evaluator_results.py``. Two checkouts
-    running that step share the file and one can truncate it while the other
-    runs it. The heredoc is ``collect.py`` and does not contain this path, so
-    only the ``cat`` and ``python3`` lines change.
+    The checkout step is not run here; its result is. The step text is returned unchanged.
     """
-    if _SHARED_COLLECTOR not in script:
-        return script
-    destination = (Path(directory) / "collect_evaluator_results.py").as_posix()
-    return script.replace(_SHARED_COLLECTOR, "'" + destination + "'")
+    source = Path(__file__).parents[1] / "src/capability_verifier/collect.py"
+    target = Path(directory) / "workflow-src/src/capability_verifier/collect.py"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(source.read_bytes())
+    return script
 
 
 def _run(tmp_path, script, tool, bundle_version):
@@ -664,7 +657,7 @@ def _run(tmp_path, script, tool, bundle_version):
     import os
     import subprocess
 
-    script = _isolated_collector(script, tmp_path)
+    script = _checkout_collector(script, tmp_path)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     stub = bin_dir / tool
@@ -781,20 +774,17 @@ def test_collect_then_render_keeps_thresholds_in_an_existing_reports_directory(t
     (results / "playground-seed-01.json").write_text(json.dumps(document) + "\n")
     (results / "thresholds.json").write_bytes(cited)
 
-    shared = Path("/tmp/collect_evaluator_results.py")
-    before = shared.read_bytes() if shared.exists() else None
     subprocess.run(
         [
             "bash",
             "-e",
             "-c",
-            _isolated_collector(_step("Append each evaluator's result documents"), work),
+            _checkout_collector(_step("Append each evaluator's result documents"), work),
         ],
         cwd=work,
         check=True,
     )
-    assert (work / "collect_evaluator_results.py").is_file()
-    assert (shared.read_bytes() if shared.exists() else None) == before
+    assert (work / "workflow-src/src/capability_verifier/collect.py").is_file()
     assert (work / "reports" / "thresholds.json").read_bytes() == cited
 
     _run(work, _step("Validate, then render"), "livingproof-capability-report", "1.1.0")
@@ -802,30 +792,6 @@ def test_collect_then_render_keeps_thresholds_in_an_existing_reports_directory(t
     assert (work / "reports" / "report.json").is_file()
     sums = (work / "reports" / "SHA256SUMS").read_text()
     assert f"{digest}  thresholds.json" in sums
-
-
-def test_executed_collector_steps_use_a_private_path_and_keep_the_heredoc(tmp_path):
-    """The workflow path stays ``/tmp``. A test that runs the step rewrites it.
-
-    The heredoc body stays byte-identical to ``collect.py``.
-    """
-    source = (Path(__file__).parents[1] / "src/capability_verifier/collect.py").read_text(
-        encoding="utf-8"
-    )
-    destination = (tmp_path / "collect_evaluator_results.py").as_posix()
-    append = _step("Append each evaluator's result documents")
-    render = _step("Validate, then render")
-    assert append.count(_SHARED_COLLECTOR) == 2
-    assert render.count(_SHARED_COLLECTOR) == 1
-    rewritten = _isolated_collector(append, tmp_path)
-    assert _SHARED_COLLECTOR not in rewritten
-    assert f"'{destination}'" in rewritten
-    start = rewritten.index("<<'COLLECT'\n") + len("<<'COLLECT'\n")
-    end = rewritten.index("\nCOLLECT\n", start)
-    assert "\n".join(rewritten[start:end].splitlines()) + "\n" == source
-    rendered = _isolated_collector(render, tmp_path)
-    assert _SHARED_COLLECTOR not in rendered
-    assert f"python3 '{destination}' --place-integrity reports" in rendered
 
 
 def test_pre_and_dev_releases_fail_closed_and_never_count_as_the_release(tmp_path):
@@ -1025,7 +991,7 @@ def test_rendered_html_shows_each_trial_duration(tmp_path, monkeypatch):
     env = dict(os.environ)
     env["PATH"] = f"{_reporter_3_6_0(tmp_path)}{os.pathsep}{env['PATH']}"
     subprocess.run(
-        ["bash", "-e", "-c", _isolated_collector(_step("Validate, then render"), job)],
+        ["bash", "-e", "-c", _checkout_collector(_step("Validate, then render"), job)],
         cwd=job,
         env=env,
         check=True,

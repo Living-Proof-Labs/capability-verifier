@@ -16,7 +16,7 @@ import subprocess
 import pytest
 from test_collect_integrity import _integrity
 from test_report_integrity_not_run_render import _job
-from test_walk_hallway_workflow import _isolated_collector, _reporter_3_6_0, _step
+from test_walk_hallway_workflow import _checkout_collector, _reporter_3_6_0, _step
 
 REPORTS = ("report.md", "report.txt", "report.html")
 
@@ -35,7 +35,7 @@ def _reports(tmp_path, monkeypatch, state):
     env["EVALUATOR_RESULTS_PATTERN"] = "evaluator-results-*-playground"
     for name in ("Append each evaluator's result documents", "Validate, then render"):
         subprocess.run(
-            ["bash", "-e", "-c", _isolated_collector(_step(name), job)],
+            ["bash", "-e", "-c", _checkout_collector(_step(name), job)],
             cwd=job,
             env=env,
             check=True,
@@ -98,7 +98,7 @@ def test_without_the_job_result_or_a_document_the_reports_have_no_integrity_line
     env["EVALUATOR_RESULTS_PATTERN"] = "evaluator-results-*-playground"
     for name in ("Append each evaluator's result documents", "Validate, then render"):
         subprocess.run(
-            ["bash", "-e", "-c", _isolated_collector(_step(name), job)],
+            ["bash", "-e", "-c", _checkout_collector(_step(name), job)],
             cwd=job,
             env=env,
             check=True,

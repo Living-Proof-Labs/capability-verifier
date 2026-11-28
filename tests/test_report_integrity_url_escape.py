@@ -1305,13 +1305,3 @@ def test_host_fuzz_has_no_markup_and_keeps_the_text():
         if len(failures) >= 5:
             break
     assert not failures, failures
-
-
-def test_the_inlined_collector_matches_collect_py():
-    workflow = (ROOT / ".github/workflows/scenario.yml").read_text(encoding="utf-8")
-    start = workflow.index("<<'COLLECT'\n") + len("<<'COLLECT'\n")
-    end = workflow.index("\n          COLLECT\n", start)
-    indent = "          "
-    extracted = "\n".join(line.removeprefix(indent) for line in workflow[start:end].splitlines())
-    source = (ROOT / "src/capability_verifier/collect.py").read_text(encoding="utf-8")
-    assert extracted + "\n" == source
