@@ -94,3 +94,66 @@ def test_the_command_refuses_two_different_records_and_leaves_the_manifest(
     err = capsys.readouterr().err
     assert EVALUATOR in err and "two different" in err
     assert manifest.read_text(encoding="utf-8") == original
+
+
+@pytest.mark.parametrize("field", ["line", "package_name", "installed_version"])
+@pytest.mark.parametrize(
+    "char",
+    ["\x80", "\x85", "\x9f", "\u202a", "\u202b", "\u202c", "\u202d", "\u2067", "\u2068"],
+)
+def test_a_c1_control_or_any_bidi_mark_in_a_free_text_field_fails(tmp_path, field, char):
+    """The C1 range and every embedding, override and isolate mark, not just the common ones."""
+    bundle, _ = _bundle(tmp_path)
+    _plant_file(tmp_path / "r", _provenance(descriptor_sha256=DIGEST, **{field: f"ok{char}x"}))
+    with pytest.raises(ScenarioProvenanceError, match=field):
+        collect(bundle, tmp_path / "r")
+    assert "scenario_provenance" not in bundle["assessment"]
+
+
+def test_the_text_limit_counts_characters_not_bytes(tmp_path):
+    bundle, _ = _bundle(tmp_path)
+    astral = "\U0001f600"
+    _plant_file(
+        tmp_path / "ok", _provenance(descriptor_sha256=DIGEST, installed_version=astral * 2000)
+    )
+    collect(bundle, tmp_path / "ok")
+    assert bundle["assessment"]["scenario_provenance"][EVALUATOR]["installed_version"] == (
+        astral * 2000
+    )
+    over, _ = _bundle(tmp_path / "over")
+    _plant_file(
+        tmp_path / "bad", _provenance(descriptor_sha256=DIGEST, installed_version=astral * 2001)
+    )
+    with pytest.raises(ScenarioProvenanceError, match="longer than 2000"):
+        collect(over, tmp_path / "bad")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"format": "livingproof-scenario-provenance/1.0.0", "evalu',
+        "",
+        b"\xff\xfe{",
+        json.dumps(
+            _provenance(descriptor_sha256=DIGEST)
+            | {"format": "livingproof-scenario-provenance/2.0.0"}
+        ),
+    ],
+    ids=["truncated", "empty", "not-utf8", "unknown-version"],
+)
+def test_the_command_notes_a_broken_record_and_writes_no_key_or_partial_record(
+    tmp_path, capsys, monkeypatch, content
+):
+    """Collection goes on with the trial result, the file is named in the problems file."""
+    monkeypatch.setenv("EVALUATOR_RESULTS_PATTERN", PATTERN)
+    args, manifest, _original = _layout(tmp_path, [TRIAL], [_result(TRIAL)])
+    target = tmp_path / "evaluator-results" / "trial" / f"{EVALUATOR}.scenario-provenance.json"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(content if isinstance(content, bytes) else content.encode())
+    assert collector.main(args) == 0
+    stored = json.loads(manifest.read_text(encoding="utf-8"))
+    assert [len(r["evaluator_results"]) for r in stored["results"]] == [1]
+    assert "scenario_provenance" not in stored.get("assessment", {})
+    problems = (tmp_path / "reports" / "evaluator-result-problems.txt").read_text(encoding="utf-8")
+    assert "trial/livingproof-scenario.scenario-provenance.json" in problems
+    assert "not collected" in capsys.readouterr().err
