@@ -47,6 +47,7 @@ JOB_PERMISSIONS = {
     # contents: read is the freshness API only. This job does not get contents: write.
     "documentation-release": {"contents": "read"},
     "documentation-deploy": {"contents": "read", "pages": "write", "id-token": "write"},
+    "post-release-check": {"contents": "read"},
 }
 
 
