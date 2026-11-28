@@ -2169,13 +2169,16 @@ jobs:
 
 
           def _label(document: dict, status: str) -> str:
-              """The word the report shows: PASS or FAILED, else the stored status as it is.
+              """The words the report shows: "can be trusted" or "can't be trusted".
 
+              They match the reporter's Run Integrity verdict band ("This run can be trusted.",
+              livingproof-capability-report#163 and #164), so a reader never sees PASS and
+              COMPLETED for the same answer. A status that was not graded is shown as it is.
               Display only: the stored result keeps COMPLETED, ERROR and the rest.
               """
               if _integrity_failed(document):
-                  return "FAILED"
-              return "PASS" if status == "COMPLETED" else status
+                  return "can't be trusted"
+              return "can be trusted" if status == "COMPLETED" else status
 
 
           def integrity_report_lines(bundle: dict) -> list[str]:
