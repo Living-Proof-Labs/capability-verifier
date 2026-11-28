@@ -22,8 +22,8 @@ REPORTS = ("report.md", "report.txt", "report.html")
 
 # (integrity document, the line the reports must show)
 STATES = {
-    "pass": (_integrity("example-integrity", ok=True), "Run Integrity: PASS"),
-    "failed": (_integrity("example-integrity", ok=False), "Run Integrity: FAILED"),
+    "pass": (_integrity("example-integrity", ok=True), "Run Integrity: can be trusted"),
+    "failed": (_integrity("example-integrity", ok=False), "Run Integrity: can't be trusted"),
 }
 
 

@@ -96,14 +96,14 @@ def _render(tmp_path, reporter, *, result_json=None, refusal=None, job="success"
 
 
 CASES = {
-    "pass": ({"result_json": lambda d: None}, "Run Integrity: PASS"),
+    "pass": ({"result_json": lambda d: None}, "Run Integrity: can be trusted"),
     "failed": (
         {
             "result_json": lambda d: d["integrity"]["run"].update(
                 test_system_status="ERROR", success=False
             )
         },
-        "Run Integrity: FAILED",
+        "Run Integrity: can't be trusted",
     ),
 }
 
