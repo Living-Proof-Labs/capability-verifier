@@ -30,6 +30,7 @@ OUTSIDE_GATE = [
     "hallway-image-verify",
     "documentation-release",
     "documentation-deploy",
+    "post-release-check",
 ]
 
 
