@@ -790,3 +790,42 @@ jobs:
       attempt: ${{ needs.documentation-release.outputs.attempt }}
       artifact_id: ${{ needs.documentation-release.outputs.artifact-id }}
       digest: ${{ needs.documentation-release.outputs.digest }}
+  # Reads the published release back from the outside, as verification did by hand after every
+  # release: the tag at the release commit, a published stable Latest release, the
+  # semantic-release version bump, every asset against SHA256SUMS and BUNDLE-SHA256SUMS (and
+  # GitHub's own asset digests), and the live manual's build.json naming this version and
+  # commit. A skipped or failed publish or Pages deploy fails it loudly. Shared with the other
+  # repositories through the organization .github repository by a released tag.
+  post-release-check:
+    needs: [release, release-reports, documentation-deploy]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.release.outputs.draft-created == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Require the published release and its deployed manual
+        env:
+          PUBLISH_RESULT: ${{ needs.release-reports.result }}
+          DEPLOY_RESULT: ${{ needs.documentation-deploy.result }}
+          RELEASE_TAG: ${{ needs.release.outputs.git-tag }}
+          VERSION: ${{ needs.release.outputs.version }}
+          COMMIT: ${{ needs.release.outputs.commit }}
+        run: |
+          set -euo pipefail
+          test "$PUBLISH_RESULT" = success
+          test "$DEPLOY_RESULT" = success
+          test "$RELEASE_TAG" = "v$VERSION"
+          test "$COMMIT" = "$GITHUB_SHA"
+      - uses: Living-Proof-Labs/.github/actions/post-release-check@v1.6.0
+        with:
+          version: ${{ needs.release.outputs.version }}
+          commit: ${{ needs.release.outputs.commit }}
+          assets: 'true'
+          manual-url: https://docs.livingprooflabs.com/capability-verifier/
+          expect: |
+            commit={commit}
+            release_tag={tag}
+            release_version={version}
