@@ -146,8 +146,8 @@ def _no_branch(command, **kwargs):
 
 
 def _resolve(repository, tag):
-    if (repository, tag) == ("Living-Proof-Labs/livingproof-evaluator", "v1.12.1"):
-        return "e9ca4f864977fae90e88fbc345adb89a81466d00"
+    if (repository, tag) == ("Living-Proof-Labs/livingproof-evaluator", "v1.13.0"):
+        return "109f25cbe83ad0f01f6f773737c10e7fb5092dec"
     return COMMIT
 
 
@@ -226,9 +226,9 @@ def test_a_tag_without_a_same_name_branch_resolves_and_a_commit_is_used_as_is():
 
 def test_the_contract_tag_resolves_to_the_released_commit():
     pin = parse_lines(CONTRACT)[0]
-    assert pin.ref == "v1.12.1"
+    assert pin.ref == "v1.13.0"
     assert pin.repository == "Living-Proof-Labs/livingproof-evaluator"
-    assert resolve_tag(pin.repository, pin.ref) == "e9ca4f864977fae90e88fbc345adb89a81466d00"
+    assert resolve_tag(pin.repository, pin.ref) == "109f25cbe83ad0f01f6f773737c10e7fb5092dec"
 
 
 def test_the_loader_reads_the_format_from_the_schema():
@@ -356,6 +356,200 @@ def test_exit_code_255_is_accepted():
         json.dumps(_descriptor(exit_codes={"0": "result", "255": "refused"})).encode()
     )
     assert prepared[0].document["exit_codes"]["255"] == "refused"
+
+
+SCENARIO_WITH_ROOTS = (
+    ROOT / "tests" / "fixtures" / "evaluators" / "scenario-with-catalog-roots.json"
+)
+SCENARIO_PR78_COMMIT = "e805f35360cd1560aec48cd18aad3e9546bfc170"
+SCENARIO_WITHOUT_ROOTS = ROOT / "tests" / "fixtures" / "evaluators" / "scenario.json"
+INTEGRITY_DESCRIPTOR = ROOT / "tests" / "fixtures" / "evaluators" / "run-integrity.json"
+ADVISORY_IMPLEMENTATION = (
+    ROOT / "tests" / "fixtures" / "advisory" / "battery-thermal" / "implementation.json"
+)
+
+
+def _scenario_with_roots() -> dict:
+    return json.loads(SCENARIO_WITH_ROOTS.read_text(encoding="utf-8"))
+
+
+def _catalog_conditional(name: str) -> dict:
+    flag = "--specs-root" if name == "specs_root" else "--worlds-root"
+    return {"if": name, "then": [flag, "{" + name + "}"]}
+
+
+def test_the_catalog_root_descriptor_matches_scenario_pr_78():
+    url = (
+        "https://raw.githubusercontent.com/Living-Proof-Labs/"
+        f"livingproof-evaluator-scenario/{SCENARIO_PR78_COMMIT}/livingproof-evaluator.json"
+    )
+    with urllib.request.urlopen(url, timeout=60) as response:
+        assert response.read() == SCENARIO_WITH_ROOTS.read_bytes()
+
+
+def test_a_descriptor_with_catalog_root_conditionals_is_accepted():
+    prepared = _prepare(SCENARIO_WITH_ROOTS.read_bytes())
+    document = prepared[0].document
+    assert document["kind"] == "scenario"
+    assert document["arguments"] == _scenario_with_roots()["arguments"]
+    assert document["media"]["arguments"] == _scenario_with_roots()["media"]["arguments"]
+
+
+@pytest.mark.parametrize("token", ["{specs_root}", "{worlds_root}"])
+def test_a_bare_catalog_root_placeholder_outside_its_conditional_is_refused(token):
+    document = _scenario_with_roots()
+    document["arguments"] = [
+        "{evidence_manifest}",
+        token,
+        "--thresholds",
+        "{thresholds}",
+        "--out",
+        "{result_dir}",
+    ]
+    with pytest.raises(Refusal, match="implementation schema"):
+        _prepare(json.dumps(document).encode())
+    document = _scenario_with_roots()
+    media_args = [
+        item
+        for item in document["media"]["arguments"]
+        if not (isinstance(item, dict) and item.get("if") in {"specs_root", "worlds_root"})
+    ]
+    media_args.insert(-2, token)
+    document["media"]["arguments"] = media_args
+    with pytest.raises(Refusal, match="implementation schema"):
+        _prepare(json.dumps(document).encode())
+
+
+@pytest.mark.parametrize("kind", ["integrity", "advisory"])
+@pytest.mark.parametrize("name", ["specs_root", "worlds_root"])
+def test_catalog_root_placeholders_on_integrity_or_advisory_are_refused(kind, name):
+    if kind == "integrity":
+        document = _descriptor()
+        document["arguments"] = [
+            "{evidence_manifest}",
+            _catalog_conditional(name),
+            "--out",
+            "{result}",
+        ]
+    else:
+        document = json.loads(ADVISORY_IMPLEMENTATION.read_text(encoding="utf-8"))
+        arguments = list(document["arguments"])
+        arguments.insert(-2, _catalog_conditional(name))
+        document["arguments"] = arguments
+    with pytest.raises(Refusal, match="implementation schema"):
+        _prepare(json.dumps(document).encode())
+
+
+def _without_catalog_conditionals(arguments: list) -> list:
+    return [
+        item
+        for item in arguments
+        if not (isinstance(item, dict) and item.get("if") in {"specs_root", "worlds_root"})
+    ]
+
+
+_MISNAMED_TRIAL = [
+    {"if": "media_dir", "then": ["--specs-root", "{specs_root}"]},
+    {"if": "media_dir", "then": ["--worlds-root", "{worlds_root}"]},
+    {"if": "specs_root", "then": ["--worlds-root", "{worlds_root}"]},
+    {"if": "worlds_root", "then": ["--specs-root", "{specs_root}"]},
+]
+_MISNAMED_MEDIA = [
+    {"if": "specs_root", "then": ["--worlds-root", "{worlds_root}"]},
+    {"if": "worlds_root", "then": ["--specs-root", "{specs_root}"]},
+    {"if": "media_dir", "then": ["--specs-root", "{specs_root}"]},
+]
+
+
+def test_the_scenario_descriptor_without_catalog_conditionals_still_validates():
+    document = _scenario_with_roots()
+    document["arguments"] = _without_catalog_conditionals(document["arguments"])
+    document["media"]["arguments"] = _without_catalog_conditionals(document["media"]["arguments"])
+    assert _prepare(json.dumps(document).encode())[0].document == document
+
+
+@pytest.mark.parametrize("conditional", _MISNAMED_TRIAL)
+def test_a_catalog_root_in_a_trial_conditional_that_does_not_name_it_is_refused(conditional):
+    document = _scenario_with_roots()
+    document["arguments"] = _without_catalog_conditionals(document["arguments"]) + [conditional]
+    with pytest.raises(Refusal, match="implementation schema"):
+        _prepare(json.dumps(document).encode())
+
+
+@pytest.mark.parametrize("conditional", _MISNAMED_MEDIA)
+def test_a_catalog_root_in_a_media_conditional_that_does_not_name_it_is_refused(conditional):
+    document = _scenario_with_roots()
+    media_args = _without_catalog_conditionals(document["media"]["arguments"])
+    media_args.insert(-2, conditional)
+    document["media"]["arguments"] = media_args
+    with pytest.raises(Refusal, match="implementation schema"):
+        _prepare(json.dumps(document).encode())
+
+
+def _refused_catalog_root_documents() -> list[dict]:
+    documents = []
+    for token in ("{specs_root}", "{worlds_root}"):
+        bare_trial = _scenario_with_roots()
+        bare_trial["arguments"] = _without_catalog_conditionals(bare_trial["arguments"]) + [token]
+        documents.append(bare_trial)
+        bare_media = _scenario_with_roots()
+        media_args = _without_catalog_conditionals(bare_media["media"]["arguments"])
+        media_args.insert(-2, token)
+        bare_media["media"]["arguments"] = media_args
+        documents.append(bare_media)
+    for name in ("specs_root", "worlds_root"):
+        integrity = _descriptor()
+        integrity["arguments"] = [
+            "{evidence_manifest}",
+            _catalog_conditional(name),
+            "--out",
+            "{result}",
+        ]
+        documents.append(integrity)
+        advisory = json.loads(ADVISORY_IMPLEMENTATION.read_text(encoding="utf-8"))
+        arguments = list(advisory["arguments"])
+        arguments.insert(-2, _catalog_conditional(name))
+        advisory["arguments"] = arguments
+        documents.append(advisory)
+    return documents
+
+
+@pytest.mark.parametrize("index", range(8))
+def test_a_refused_catalog_root_descriptor_exits_1_and_writes_nothing(tmp_path, index):
+    document = _refused_catalog_root_documents()[index]
+    calls = []
+
+    def run(command, **kwargs):
+        if command[:2] == ["git", "ls-remote"]:
+            return _no_branch(command, **kwargs)
+        calls.append(command)
+        raise AssertionError(f"nothing is installed or run: {command}")
+
+    (tmp_path / "manifest.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(Refusal, match="implementation schema"):
+        run_lines(
+            LINE + "\n",
+            evidence=tmp_path / "manifest.json",
+            out=tmp_path / "out",
+            work=tmp_path / "work",
+            fetch=lambda url: _schema_fetch(url),
+            resolve=_resolve,
+            run=run,
+            injected={LINE: json.dumps(document).encode()},
+        )
+    assert calls == []
+    assert not (tmp_path / "out").exists()
+    assert not (tmp_path / "work").exists()
+
+
+def test_v1_12_descriptors_and_facts_still_validate(tmp_path):
+    for path in (INTEGRITY_DESCRIPTOR, SCENARIO_WITHOUT_ROOTS, ADVISORY_IMPLEMENTATION):
+        prepared = _prepare(path.read_bytes())
+        assert prepared[0].document["id"]
+    records, _calls = _execute(
+        tmp_path, 0, "", json.dumps(_result_with_facts(_VALID_FACTS)).encode()
+    )
+    assert records[0].outcome == "result"
 
 
 def test_a_duplicate_key_in_the_descriptor_is_refused_before_install():
@@ -771,11 +965,11 @@ def test_media_is_passed_only_when_media_json_is_present(tmp_path):
 
 def test_a_moved_contract_tag_is_refused():
     def resolve(repository, tag):
-        if (repository, tag) == ("Living-Proof-Labs/livingproof-evaluator", "v1.12.1"):
+        if (repository, tag) == ("Living-Proof-Labs/livingproof-evaluator", "v1.13.0"):
             return "b" * 40
         return COMMIT
 
-    with pytest.raises(Refusal, match="e9ca4f864977fae90e88fbc345adb89a81466d00"):
+    with pytest.raises(Refusal, match="109f25cbe83ad0f01f6f773737c10e7fb5092dec"):
         prepare(
             LINE + "\n",
             fetch=lambda url: _schema_fetch(url),
@@ -937,7 +1131,7 @@ def _conclusions(bundle):
 
 
 def test_battery_thermal_fixture_matches_the_contract_example():
-    commit = "e9ca4f864977fae90e88fbc345adb89a81466d00"
+    commit = "109f25cbe83ad0f01f6f773737c10e7fb5092dec"
     files = {
         "result.json": (
             RESULT_SHA256,
