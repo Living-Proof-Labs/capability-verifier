@@ -1,6 +1,6 @@
 {
   "format": "capability-verifier-scenario-e2e/0.1",
-  "$comment": "Cards from the first scenario-e2e run of this check, Verify run 46304811385 (PR 308 at cb34942). On main, walk-hallway is routed declared (Scenario v1.6.0 through this commit's loader) and walk-corner-left is routed wrapper (evaluator-scenario v1.5.3 at the lock pin). The unsupported case has no scenario-media artifact: that job fails on main (see PR 308).",
+  "$comment": "Cards from the first scenario-e2e run of this check, Verify run 46304811385 (PR 308 at cb34942). On main, walk-hallway is routed declared (Scenario v1.6.0 through this commit's loader) and walk-corner-left is routed wrapper (evaluator-scenario v1.5.3 at the lock pin). The unsupported case finishes scenario-media with scenario-evaluator's UNSUPPORTED note, from the guard in scenario.yml (#307).",
   "cases": {
     "g1-stock-walk-corner-left": {
       "capability-report-stock": {
@@ -77,6 +77,9 @@
         "report.json": "file",
         "report.md": "file",
         "report.txt": "UNSUPPORTED: unitree-g1 walk-corner-left is not supported: precondition scenario_supported unmet: walk-corner-left is not named by the robot manifest scenarios (no trials assessed)"
+      },
+      "evaluator-results-livingproof-scenario-media-stock": {
+        "livingproof-scenario-media/UNSUPPORTED.txt": "no trial: precondition scenario_supported unmet"
       },
       "evaluator-results-livingproof-scenario-stock": {
         "livingproof-scenario/UNSUPPORTED.txt": "no trial: precondition scenario_supported unmet"

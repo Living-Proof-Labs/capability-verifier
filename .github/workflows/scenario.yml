@@ -963,22 +963,60 @@ jobs:
           repository: ${{ needs.plan.outputs.verifier-repository }}
           ref: ${{ needs.plan.outputs.verifier-commit }}
           persist-credentials: false
-      - if: needs.plan.outputs.verifier-image == ''
-        run: python3 -m pip install --user uv==0.13.6
-      - run: uv sync --locked
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: ${{ inputs.artifact-prefix }}evidence-${{ matrix.configuration }}
           path: evidence
+      - name: Unsupported run, no media (before any tool)
+        # scenario_supported unmet and no trials: no recording exists, so no tool runs. The
+        # note is scenario-evaluator's, so an unsupported run finishes both jobs the same way
+        # (#307). Stdlib python3 only, so it works with any locked verifier. Every later step
+        # but the checkouts and the upload is skipped. An unreadable manifest fails the job.
+        id: unsupported
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          try:
+              manifest = json.loads(Path("evidence/manifest.json").read_text(encoding="utf-8"))
+          except (OSError, ValueError) as exc:
+              sys.exit(f"could not read evidence/manifest.json: {exc}")
+          if not isinstance(manifest, dict):
+              sys.exit("evidence/manifest.json is not an object")
+          preconditions = manifest.get("preconditions")
+          unmet = isinstance(preconditions, list) and any(
+              isinstance(item, dict)
+              and item.get("name") == "scenario_supported"
+              and item.get("required", True) is not False
+              and item.get("met") is False
+              for item in preconditions
+          )
+          trials = manifest.get("trials")
+          results = trials.get("results") if isinstance(trials, dict) else None
+          unsupported = unmet and results == []
+          if unsupported:
+              out = Path("evaluator-results/livingproof-scenario-media")
+              out.mkdir(parents=True, exist_ok=True)
+              note = out / "UNSUPPORTED.txt"
+              note.write_text("no trial: precondition scenario_supported unmet\n", encoding="utf-8")
+              print(f"{note}: no trial: precondition scenario_supported unmet")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+              handle.write(f"unsupported={str(unsupported).lower()}\n")
+          PY
+      - if: needs.plan.outputs.verifier-image == '' && steps.unsupported.outputs.unsupported != 'true'
+        run: python3 -m pip install --user uv==0.13.6
+      - if: steps.unsupported.outputs.unsupported != 'true'
+        run: uv sync --locked
       - name: Download the media job's artifact
         # A missing artifact after a successful media job fails the download.
-        if: ${{ needs.media.result != 'skipped' }}
+        if: ${{ needs.media.result != 'skipped' && steps.unsupported.outputs.unsupported != 'true' }}
         continue-on-error: ${{ needs.media.result != 'success' }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: ${{ inputs.artifact-prefix }}mcap-${{ matrix.configuration }}
           path: media
       - name: Scenario catalog from the declared lock
+        if: steps.unsupported.outputs.unsupported != 'true'
         run: uv run --no-sync python tools/fetch_hallway_specs.py --from evidence/manifest.json
       - name: Scenario evaluator package at the locked pin
         if: needs.plan.outputs.evaluator-commit != ''
@@ -997,6 +1035,7 @@ jobs:
           path: workflow-src
           persist-credentials: false
       - name: Scenario evaluator on the recordings
+        if: steps.unsupported.outputs.unsupported != 'true'
         env:
           EVALUATORS: ${{ inputs.evaluators }}
           EVALUATOR_REPOSITORY: ${{ needs.plan.outputs.evaluator-repository }}

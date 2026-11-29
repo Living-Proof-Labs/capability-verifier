@@ -81,6 +81,8 @@ def test_the_guard_runs_before_any_tool_and_the_tools_are_skipped():
         if "upload-artifact" in step.get("uses", ""):
             assert step["if"] == "always()"
             continue
+        if str(step.get("uses", "")).startswith("actions/checkout@"):
+            continue  # a checkout runs no tool; its gate is the trial job's
         assert SKIPPED in step.get("if", ""), step.get("name") or step.get("uses")
     guard = _guard()
     assert "uv " not in guard["run"]
