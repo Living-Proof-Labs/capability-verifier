@@ -13,6 +13,7 @@ import os
 import re
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -34,13 +35,25 @@ def hallway_base():
     return match
 
 
+class SameHostAuthRedirect(urllib.request.HTTPRedirectHandler):
+    """Keep the registry token on the registry. A blob answers 307 to S3, which refuses it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        moved = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if moved is not None and urlsplit(newurl).hostname != urlsplit(req.full_url).hostname:
+            moved.headers.pop("Authorization", None)
+            moved.unredirected_hdrs.pop("Authorization", None)
+        return moved
+
+
+OPENER = urllib.request.build_opener(SameHostAuthRedirect)
+
+
 def get(url, token, accept=None):
     headers = {"Authorization": f"Bearer {token}"}
     if accept:
         headers["Accept"] = accept
-    with urllib.request.urlopen(
-        urllib.request.Request(url, headers=headers), timeout=60
-    ) as response:
+    with OPENER.open(urllib.request.Request(url, headers=headers), timeout=60) as response:
         return json.load(response)
 
 

@@ -16,6 +16,8 @@ services:
       RELEASE_PUBLISHED: ${RELEASE_PUBLISHED:-}
       RELEASE_TAG: ${RELEASE_TAG:-}
       RELEASE_COMMIT: ${RELEASE_COMMIT:-}
+      # Only the network test step sets it (a read-only token), for the GitHub API limit.
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes:
       - ./artifacts:/app/artifacts
   documentation:
