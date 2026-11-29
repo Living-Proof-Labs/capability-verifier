@@ -440,6 +440,108 @@ def test_catalog_root_placeholders_on_integrity_or_advisory_are_refused(kind, na
         _prepare(json.dumps(document).encode())
 
 
+def _without_catalog_conditionals(arguments: list) -> list:
+    return [
+        item
+        for item in arguments
+        if not (isinstance(item, dict) and item.get("if") in {"specs_root", "worlds_root"})
+    ]
+
+
+_MISNAMED_TRIAL = [
+    {"if": "media_dir", "then": ["--specs-root", "{specs_root}"]},
+    {"if": "media_dir", "then": ["--worlds-root", "{worlds_root}"]},
+    {"if": "specs_root", "then": ["--worlds-root", "{worlds_root}"]},
+    {"if": "worlds_root", "then": ["--specs-root", "{specs_root}"]},
+]
+_MISNAMED_MEDIA = [
+    {"if": "specs_root", "then": ["--worlds-root", "{worlds_root}"]},
+    {"if": "worlds_root", "then": ["--specs-root", "{specs_root}"]},
+    {"if": "media_dir", "then": ["--specs-root", "{specs_root}"]},
+]
+
+
+def test_the_scenario_descriptor_without_catalog_conditionals_still_validates():
+    document = _scenario_with_roots()
+    document["arguments"] = _without_catalog_conditionals(document["arguments"])
+    document["media"]["arguments"] = _without_catalog_conditionals(document["media"]["arguments"])
+    assert _prepare(json.dumps(document).encode())[0].document == document
+
+
+@pytest.mark.parametrize("conditional", _MISNAMED_TRIAL)
+def test_a_catalog_root_in_a_trial_conditional_that_does_not_name_it_is_refused(conditional):
+    document = _scenario_with_roots()
+    document["arguments"] = _without_catalog_conditionals(document["arguments"]) + [conditional]
+    with pytest.raises(Refusal, match="implementation schema"):
+        _prepare(json.dumps(document).encode())
+
+
+@pytest.mark.parametrize("conditional", _MISNAMED_MEDIA)
+def test_a_catalog_root_in_a_media_conditional_that_does_not_name_it_is_refused(conditional):
+    document = _scenario_with_roots()
+    media_args = _without_catalog_conditionals(document["media"]["arguments"])
+    media_args.insert(-2, conditional)
+    document["media"]["arguments"] = media_args
+    with pytest.raises(Refusal, match="implementation schema"):
+        _prepare(json.dumps(document).encode())
+
+
+def _refused_catalog_root_documents() -> list[dict]:
+    documents = []
+    for token in ("{specs_root}", "{worlds_root}"):
+        bare_trial = _scenario_with_roots()
+        bare_trial["arguments"] = _without_catalog_conditionals(bare_trial["arguments"]) + [token]
+        documents.append(bare_trial)
+        bare_media = _scenario_with_roots()
+        media_args = _without_catalog_conditionals(bare_media["media"]["arguments"])
+        media_args.insert(-2, token)
+        bare_media["media"]["arguments"] = media_args
+        documents.append(bare_media)
+    for name in ("specs_root", "worlds_root"):
+        integrity = _descriptor()
+        integrity["arguments"] = [
+            "{evidence_manifest}",
+            _catalog_conditional(name),
+            "--out",
+            "{result}",
+        ]
+        documents.append(integrity)
+        advisory = json.loads(ADVISORY_IMPLEMENTATION.read_text(encoding="utf-8"))
+        arguments = list(advisory["arguments"])
+        arguments.insert(-2, _catalog_conditional(name))
+        advisory["arguments"] = arguments
+        documents.append(advisory)
+    return documents
+
+
+@pytest.mark.parametrize("index", range(8))
+def test_a_refused_catalog_root_descriptor_exits_1_and_writes_nothing(tmp_path, index):
+    document = _refused_catalog_root_documents()[index]
+    calls = []
+
+    def run(command, **kwargs):
+        if command[:2] == ["git", "ls-remote"]:
+            return _no_branch(command, **kwargs)
+        calls.append(command)
+        raise AssertionError(f"nothing is installed or run: {command}")
+
+    (tmp_path / "manifest.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(Refusal, match="implementation schema"):
+        run_lines(
+            LINE + "\n",
+            evidence=tmp_path / "manifest.json",
+            out=tmp_path / "out",
+            work=tmp_path / "work",
+            fetch=lambda url: _schema_fetch(url),
+            resolve=_resolve,
+            run=run,
+            injected={LINE: json.dumps(document).encode()},
+        )
+    assert calls == []
+    assert not (tmp_path / "out").exists()
+    assert not (tmp_path / "work").exists()
+
+
 def test_v1_12_descriptors_and_facts_still_validate(tmp_path):
     for path in (INTEGRITY_DESCRIPTOR, SCENARIO_WITHOUT_ROOTS, ADVISORY_IMPLEMENTATION):
         prepared = _prepare(path.read_bytes())
