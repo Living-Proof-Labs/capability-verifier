@@ -46,9 +46,10 @@ fails the collection. The manifest is left unchanged when that happens.
 
 The command prints, per evaluator, how many documents it appended and how many it
 skipped because their trial is not in this bundle (another configuration). A
-bundle with trials that ends up with no appended document fails, naming the
-artifact pattern in ``EVALUATOR_RESULTS_PATTERN``; a bundle with no trials (a
-"not supported" run) has nothing to append.
+bundle with trials that saw trial-result files but appended none fails, naming
+the artifact pattern in ``EVALUATOR_RESULTS_PATTERN``. An empty download, or
+only run-level (integrity or advisory) results, succeeds: no Scenario card is
+invented. A bundle with no trials (a "not supported" run) has nothing to append.
 """
 
 from __future__ import annotations
@@ -1352,7 +1353,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     trial_appended = counts.pop("_trial_appended", 0)
     problems = counts.pop("_problems", [])
-    for label, where, reason in counts.pop("_unusable", []):
+    unusable = counts.pop("_unusable", [])
+    for label, where, reason in unusable:
         print(f"evaluator {label}: skipped (unusable result: {where}: {reason})")
     for line in problems:
         print(f"evaluator result not collected: {line}", file=sys.stderr)
@@ -1370,15 +1372,23 @@ def main(argv: list[str] | None = None) -> int:
     if trials == 0:
         print("no trials in this bundle, so no evaluator result to append")
     elif trial_appended == 0:
-        pattern = os.environ.get("EVALUATOR_RESULTS_PATTERN") or "(EVALUATOR_RESULTS_PATTERN unset)"
-        print(
-            f"no evaluator result was appended to this bundle's {trials} trial(s). "
-            f"Expected result documents for these trials in {args[1]}, downloaded from "
-            f"artifacts matching {pattern}. Check the artifact name and prefix, and that "
-            "each result's scenario.trial_id is one of this bundle's result ids.",
-            file=sys.stderr,
+        skipped = sum(
+            tally.get("skipped", 0)
+            for name, tally in counts.items()
+            if not str(name).startswith("_") and isinstance(tally, dict)
         )
-        return 1
+        if problems or unusable or skipped:
+            pattern = (
+                os.environ.get("EVALUATOR_RESULTS_PATTERN") or "(EVALUATOR_RESULTS_PATTERN unset)"
+            )
+            print(
+                f"no evaluator result was appended to this bundle's {trials} trial(s). "
+                f"Expected result documents for these trials in {args[1]}, downloaded from "
+                f"artifacts matching {pattern}. Check the artifact name and prefix, and that "
+                "each result's scenario.trial_id is one of this bundle's result ids.",
+                file=sys.stderr,
+            )
+            return 1
     manifest.write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
     return 0
 

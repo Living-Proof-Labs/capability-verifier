@@ -54,6 +54,7 @@ def _run(
     _stub(
         bin_dir / "uv",
         'case "$*" in\n'
+        '  *"capability_verifier.evaluators route"*) echo wrapper ;;\n'
         '  *"import livingproof_evaluator_scenario as package"*)'
         f' echo "{imported}" ;;\n'
         f'  *importlib.metadata*) echo "version-read" >> "{log}"; echo {reported} ;;\n'
@@ -73,6 +74,9 @@ def _run(
         "EVALUATOR_REPOSITORY": REPOSITORY,
         "EVALUATOR_COMMIT": COMMIT,
         "EVALUATOR_TAG": TAG,
+        "EVALUATORS": (
+            "Living-Proof-Labs/livingproof-evaluator-scenario@v1.6.0/livingproof-evaluator.json"
+        ),
     }
     done = subprocess.run(
         ["bash", "-e", "-c", STEP["run"]],

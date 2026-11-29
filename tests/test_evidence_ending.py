@@ -310,7 +310,9 @@ def test_an_evidence_failure_still_stops_grading():
     assert "evidence" in verify["needs"]
     assert "if" not in verify
     assert "evidence" in jobs["scenario-evaluator"]["needs"]
-    assert "if" not in jobs["scenario-evaluator"]
+    condition = jobs["scenario-evaluator"]["if"]
+    assert "needs.evidence.result == 'success'" in condition
+    assert "needs.verify.result == 'success'" in jobs["report"]["if"]
     assert "run-integrity" not in jobs
 
 

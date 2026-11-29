@@ -23,9 +23,10 @@ WALK = yaml.safe_load((ROOT / ".github" / "workflows" / "walk-hallway.yml").read
 
 # (evaluators, evaluator_commit) -> the job must run.
 # The declared path is a non-empty evaluators input with an empty pin.
+# A lock pin alone is not a Scenario declaration: that was the undeclared fallback.
 CASES = (
     ("", "", False),
-    ("", "a" * 40, True),
+    ("", "a" * 40, False),
     ("owner/scenario@v1.6.0/livingproof-evaluator.json", "", True),
     ("owner/scenario@v1.6.0/livingproof-evaluator.json", "a" * 40, True),
 )
@@ -65,10 +66,8 @@ def _job_would_run(condition: str | None, *, evaluators: str, commit: str) -> bo
 def test_both_job_gates_accept_the_declared_path(evaluators, commit, should_run, job):
     """Reverting the media job to an evaluator-commit-only if fails the declared, no-pin case."""
     condition = SCENARIO["jobs"][job].get("if")
-    # The trial job has no job-level if: it always runs. The media job must still
-    # skip when nothing was declared and there is no pin.
-    expected = True if job == "scenario-evaluator" else should_run
-    assert _job_would_run(condition, evaluators=evaluators, commit=commit) is expected, (
+    # Both jobs skip when nothing is declared, even if the lock pin is present.
+    assert _job_would_run(condition, evaluators=evaluators, commit=commit) is should_run, (
         f"{job} if={condition!r} evaluators={evaluators!r} commit={commit!r}"
     )
 

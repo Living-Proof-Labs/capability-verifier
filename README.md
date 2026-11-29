@@ -530,11 +530,12 @@ ignored. One line is
 The scenario line is
 `Living-Proof-Labs/livingproof-evaluator-scenario@v1.6.0/livingproof-evaluator.json`.
 Empty, the default, runs no evaluators in this workflow and writes no Run
-Integrity card. When a line declares a scenario evaluator and the evidence is
-walk-hallway, this workflow runs that line through
+Integrity card and no Scenario card. When a line declares a scenario evaluator
+and the evidence is walk-hallway, this workflow runs that line through
 `python -m capability_verifier.evaluators` and does not run the hardcoded
-scenario tools. A world-graded scenario keeps those tools. Other kinds are
-still run by the caller. The line format is also in
+scenario tools. A world-graded scenario keeps those tools. A declaration with
+no Scenario line writes no Scenario card. Other kinds are still run by the
+caller. The line format is also in
 [Verification locks](docs/locks.md#evaluator-declaration-lines).
 
 The robot repository provides the lock, `pins.json`, `tests/` and a `pyproject.toml` with
