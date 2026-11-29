@@ -195,7 +195,7 @@ def run_verify(python: Path, manifest: Path, out: Path) -> None:
     env.setdefault("LIVINGPROOF_VERIFIER_VERSION", "dev")
     subprocess.run(
         [str(python), str(ROOT / "tools" / "verify_hallway.py"), str(manifest), str(out)],
-        cwd=out,
+        cwd=out.parent,
         check=True,
         env=env,
     )
