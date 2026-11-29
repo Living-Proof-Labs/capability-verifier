@@ -577,7 +577,9 @@ def test_a_declared_result_with_facts_is_accepted_and_passed_through(tmp_path):
     payload = json.dumps(_result_with_facts(_VALID_FACTS)).encode()
     records, _calls = _execute(tmp_path, 0, "", payload)
     assert records[0].outcome == "result"
-    stored = json.loads((tmp_path / "out" / "example-integrity" / "result.json").read_text())
+    result = tmp_path / "out" / "example-integrity" / "result.json"
+    assert result.read_bytes() == payload
+    stored = json.loads(result.read_text())
     assert stored["descriptor"]["facts"] == _VALID_FACTS
 
 
@@ -597,6 +599,7 @@ def test_invalid_facts_are_refused(tmp_path, facts):
     records, _calls = _execute(tmp_path, 0, "", payload)
     assert records[0].outcome == "failure"
     assert "evaluator-result schema" in records[0].note
+    assert not (tmp_path / "out" / "example-integrity" / "result.json").exists()
 
 
 def test_a_refused_exit_keeps_a_note_and_the_command_exits_1(tmp_path, monkeypatch):
