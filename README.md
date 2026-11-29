@@ -19,13 +19,22 @@ Install [Git](https://git-scm.com/downloads),
 [Task 3.54.0](https://taskfile.dev/docs/installation), then start Docker.
 Host Python, uv and Node.js are not needed; the Dockerfile supplies the runtime.
 
-To run the known-good released demo from a fresh directory:
+To run the demo from the latest release in a fresh directory, resolve the latest
+release tag, then clone that tag:
 
 ```sh
-git clone --branch v1.0.1 https://github.com/Living-Proof-Labs/capability-verifier.git
+tag=$(git ls-remote --tags --refs --sort=-v:refname \
+  https://github.com/Living-Proof-Labs/capability-verifier.git 'v*' \
+  | awk 'NR==1 { sub(/^.*\//, "", $2); print $2 }')
+git clone --branch "$tag" https://github.com/Living-Proof-Labs/capability-verifier.git
 cd capability-verifier
 task demo
 ```
+
+CI covers this path: a release is published only after its own
+[**Verify and release**](https://github.com/Living-Proof-Labs/capability-verifier/actions/workflows/verify.yml?query=branch%3Amain)
+run on `main` passes, and that run's verify job runs `task demo` at the released commit.
+The run id is part of each release's bundle file names.
 
 If you already have a checkout:
 
@@ -61,11 +70,11 @@ but cannot create the additional check with their read-only token. No separate U
 service is required.
 
 For a result you can view immediately, the
-[v1.0.1 test report](https://github.com/Living-Proof-Labs/capability-verifier/runs/120847135184)
-shows **26 passed, 0 failed, 0 skipped**. Its
-[run summary](https://github.com/Living-Proof-Labs/capability-verifier/actions/runs/40085341763)
-contains the fixture expected/actual verdict table; GitHub may require sign-in for
-run summaries and downloadable artifacts. The test-report page is publicly readable.
+[latest release](https://github.com/Living-Proof-Labs/capability-verifier/releases/latest)
+attaches that run's verified reports (`report.html`, `report.json`, `report.txt`,
+`report.csv`, with `SHA256SUMS`) and the portable fixture run ZIPs with `CATALOG.md`. The run's
+summary contains the fixture expected/actual verdict table; GitHub may require sign-in for
+run summaries and downloadable artifacts. Release assets are publicly readable.
 
 The runner only collects JSON and hashes the evidence. A mandatory deterministic
 pause evaluator checks observations. The mock AI evaluator reads a clearly
