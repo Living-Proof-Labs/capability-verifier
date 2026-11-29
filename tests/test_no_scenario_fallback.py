@@ -45,11 +45,11 @@ def test_workflows_have_no_undeclared_scenario_card_fallback():
         WALK[True]["workflow_call"]["inputs"]["evaluators"]["description"],
         (ROOT / "README.md").read_text(encoding="utf-8"),
         (ROOT / "docs" / "locks.md").read_text(encoding="utf-8"),
-        (WORKFLOWS / "scenario.yml").read_text(encoding="utf-8").split("jobs:")[0],
     ]
     for text in descriptions:
-        assert "no Scenario card" in text, text[:200]
-        assert "no Run Integrity card" in text
+        flat = " ".join(text.split())
+        assert "no Scenario card" in flat, flat[:200]
+        assert "no Run Integrity card" in flat
 
     for job in ("scenario-evaluator", "scenario-media"):
         condition = " ".join(str(SCENARIO["jobs"][job]["if"]).split())

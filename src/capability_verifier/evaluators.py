@@ -1007,16 +1007,16 @@ def route_lines(
     run=None,
     injected: dict[str, bytes] | None = None,
 ) -> str:
-    """``declared`` when a scenario line grades walk-hallway, else ``wrapper``.
+    """``declared`` when a scenario line grades walk-hallway, ``wrapper`` when
+    it is world-graded, and ``skip`` when no scenario line is declared.
 
-    World-graded scenarios keep the existing wrapper. Two ``grading: robot``
-    lines are refused here, before anything is installed.
+    Two ``grading: robot`` lines are refused here, before anything is installed.
     """
     prepared = prepare(text, fetch=fetch, resolve=resolve, run=run, injected=injected)
     manifest = load_object(evidence.read_text(encoding="utf-8"))
-    if any(item.document.get("kind") == "scenario" for item in prepared) and not _uses_world(
-        manifest
-    ):
+    if not any(item.document.get("kind") == "scenario" for item in prepared):
+        return "skip"
+    if not _uses_world(manifest):
         return "declared"
     return "wrapper"
 
@@ -1201,7 +1201,7 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--lines", type=Path, required=True, help="declaration lines")
     route = commands.add_parser(
         "route",
-        help="print declared or wrapper for a walk-hallway scenario line; do not install",
+        help="print declared, wrapper, or skip for a scenario declaration; do not install",
     )
     route.add_argument("--lines", type=Path, required=True, help="declaration lines")
     route.add_argument("--evidence-manifest", type=Path, required=True)

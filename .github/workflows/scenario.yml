@@ -24,15 +24,17 @@
 # (peeled to a commit; a branch of the same name is refused) or a 40-character
 # commit. Blank lines and lines starting with `#` are ignored. Empty, the
 # default, runs no evaluators in this workflow and writes no Run Integrity
-# card. A non-empty value with no declaration lines, or a line outside that
-# grammar, fails scenario-evaluator and scenario-media and names the expected
-# line. When a line declares a scenario evaluator and the evidence is
-# walk-hallway, scenario-evaluator and scenario-media run that line through
-# `python -m capability_verifier.evaluators` and do not run the hardcoded
-# tools. They pass the catalog fetched into this checkout as --specs-root, because
-# the loader package is the workflow-src checkout. route prints `declared` or
-# `wrapper`; any other output fails the step. A world-graded scenario keeps
-# those tools. Other kinds are still run by the caller, not by this workflow.
+# card and no Scenario card. A non-empty value with no declaration lines, or a
+# line outside that grammar, fails scenario-evaluator and scenario-media and
+# names the expected line. When a line declares a scenario evaluator and the
+# evidence is walk-hallway, scenario-evaluator and scenario-media run that
+# line through `python -m capability_verifier.evaluators` and do not run the
+# hardcoded tools. They pass the catalog fetched into this checkout as
+# --specs-root, because the loader package is the workflow-src checkout. route
+# prints `declared`, `wrapper`, or `skip`; any other output fails the step. A
+# world-graded scenario keeps those tools. A declaration with no Scenario
+# line, or an empty input, skips both jobs and writes no Scenario card. Other
+# kinds are still run by the caller, not by this workflow.
 # Optional inputs verifier-commit, verifier-image, reporter-image and evaluator-commit
 # supply a commit or image ref the caller resolved from a release tag. Empty leaves
 # the lock field unchanged. A set input replaces that field after a strict check.
@@ -135,14 +137,17 @@ on:
           ref is a release tag vMAJOR.MINOR.PATCH or a 40-character hexadecimal
           commit. Blank lines and lines starting with # are ignored. Empty,
           the default, runs no evaluators in this workflow and writes no Run
-          Integrity card. A non-empty value with no declaration lines, or a
-          line outside that grammar, fails scenario-evaluator and
-          scenario-media and names the expected line. When a line declares a
-          scenario evaluator and the evidence is walk-hallway, this workflow
-          runs that line through python -m capability_verifier.evaluators and
-          does not run the hardcoded scenario tools. route prints declared or
-          wrapper; any other output fails those steps. A world-graded scenario
-          keeps those tools. Other kinds are still run by the caller.
+          Integrity card and no Scenario card. A non-empty value with no
+          declaration lines, or a line outside that grammar, fails
+          scenario-evaluator and scenario-media and names the expected line.
+          When a line declares a scenario evaluator and the evidence is
+          walk-hallway, this workflow runs that line through
+          python -m capability_verifier.evaluators and does not run the
+          hardcoded scenario tools. route prints declared, wrapper, or skip;
+          any other output fails those steps. A world-graded scenario keeps
+          those tools. A declaration with no Scenario line skips those jobs'
+          tools and writes no Scenario card. Other kinds are still run by the
+          caller.
         type: string
         default: ''
     outputs:
@@ -789,7 +794,10 @@ jobs:
           if-no-files-found: error
   scenario-evaluator:
     # Parallel with verify. Writes only this evaluator's result files.
+    # An empty evaluators input writes no Scenario card; the lock pin alone
+    # is not a declaration (it is used only when route returns wrapper).
     needs: [plan, evidence]
+    if: ${{ !cancelled() && needs.evidence.result == 'success' && inputs.evaluators != '' }}
     runs-on: ubuntu-24.04
     container:
       image: ${{ needs.plan.outputs.verifier-image }}
@@ -838,10 +846,11 @@ jobs:
           EVALUATOR_TAG: ${{ needs.plan.outputs.evaluator-tag }}
         run: |
           # A declared walk-hallway scenario evaluator is the loader. route prints
-          # declared or wrapper; any other output fails this step. A world-graded
-          # scenario is wrapper. An invalid or comments-only evaluators file fails
-          # here, with route's refusal.
-          mode=wrapper
+          # declared, wrapper, or skip; any other output fails this step. A
+          # world-graded scenario is wrapper. No Scenario line is skip: no card.
+          # An invalid or comments-only evaluators file fails here, with route's
+          # refusal. An empty evaluators input never reaches this step.
+          mode=skip
           if [ -n "$EVALUATORS" ]; then
             if [ -d workflow-src/src ]; then
               route_src=workflow-src/src
@@ -909,8 +918,13 @@ jobs:
             PYTHONPATH=src uv run --no-sync python tools/run_scenario_evaluator.py \
               evidence/manifest.json evaluator-results/livingproof-scenario
           fi
+          elif [ "$mode" = skip ]; then
+            # skip-scenario-evaluator
+            mkdir -p evaluator-results
+            printf '%s\n' 'no scenario evaluator declared' \
+              > evaluator-results/NO-SCENARIO-RESULTS.txt
           else
-            printf 'unknown route mode: "%s" (expected declared or wrapper)\n' "$mode" >&2
+            printf 'unknown route mode: "%s" (expected declared, wrapper, or skip)\n' "$mode" >&2
             exit 1
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -927,10 +941,10 @@ jobs:
     # manifest cannot give leaves its step NOT_EVALUATED. The pinned evaluator must have the media
     # runner (livingproof-evaluator-scenario v1.5.0 or later); an older pin leaves a note instead.
     needs: [plan, evidence, media]
-    # The declared path (inputs.evaluators) must run without the lock pin. The
-    # legacy evaluator-commit path is unchanged. An empty declaration and no pin
-    # still skips this job.
-    if: ${{ !cancelled() && needs.evidence.result == 'success' && (needs.plan.outputs.evaluator-commit != '' || inputs.evaluators != '') }}
+    # The declared path (inputs.evaluators) must run without the lock pin. A
+    # lock pin alone is not a Scenario declaration and does not start this job.
+    # An empty evaluators input skips this job and writes no Scenario card.
+    if: ${{ !cancelled() && needs.evidence.result == 'success' && inputs.evaluators != '' }}
     runs-on: ubuntu-24.04
     # The report waits for this job, so a hang (for example in uv sync) must not hold it for the
     # 6-hour default.
@@ -990,18 +1004,19 @@ jobs:
           EVALUATOR_TAG: ${{ needs.plan.outputs.evaluator-tag }}
         run: |
           # A declared walk-hallway scenario evaluator is the loader. route prints
-          # declared or wrapper; any other output fails this step. The media
-          # process runs only when a world document is present. Walk-hallway has
-          # none, so this phase writes no media result. A world-graded scenario
-          # is wrapper and needs evaluator-commit; without the pin this step
-          # fails rather than skipping the job. A wrapper run with no world
-          # document and no pin writes a note and exits 0, so a caller that
-          # declared only Run Integrity still reaches collect. The world check
-          # exits 10 for a world document and 11 for none; any other outcome
-          # (an unreadable manifest, or python3 that cannot import the package)
+          # declared, wrapper, or skip; any other output fails this step. The
+          # media process runs only when a world document is present. Walk-hallway
+          # has none, so this phase writes no media result. A world-graded
+          # scenario is wrapper and needs evaluator-commit; without the pin this
+          # step fails rather than skipping the job. A wrapper run with no world
+          # document and no pin writes a note and exits 0. A declaration with no
+          # Scenario line is skip and writes no media card. The world check exits
+          # 10 for a world document and 11 for none; any other outcome (an
+          # unreadable manifest, or python3 that cannot import the package)
           # fails the job rather than writing the note. An invalid or
-          # comments-only evaluators file fails here, with route's refusal.
-          mode=wrapper
+          # comments-only evaluators file fails here, with route's refusal. An
+          # empty evaluators input never reaches this step.
+          mode=skip
           if [ -n "$EVALUATORS" ]; then
             if [ -d workflow-src/src ]; then
               route_src=workflow-src/src
@@ -1112,8 +1127,13 @@ jobs:
           uv run --no-sync python tools/run_scenario_media.py \
             evidence/manifest.json media evaluator-results/livingproof-scenario-media \
             --identity "git+https://github.com/${EVALUATOR_REPOSITORY}@${EVALUATOR_COMMIT}"
+          elif [ "$mode" = skip ]; then
+            # skip-scenario-media
+            mkdir -p evaluator-results
+            printf '%s\n' 'no scenario evaluator declared' \
+              > evaluator-results/NO-SCENARIO-RESULTS.txt
           else
-            printf 'unknown route mode: "%s" (expected declared or wrapper)\n' "$mode" >&2
+            printf 'unknown route mode: "%s" (expected declared, wrapper, or skip)\n' "$mode" >&2
             exit 1
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -1382,9 +1402,10 @@ jobs:
           if-no-files-found: error
   report:
     # Runs without links when media is off or failed; links never change a decision.
-    # scenario-evaluator must succeed: its entry is part of the stored run.
+    # scenario-evaluator must succeed when a Scenario evaluator was declared.
+    # An empty evaluators input skips that job and the report still runs.
     needs: [plan, verify, scenario-evaluator, scenario-media, media]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.scenario-evaluator.result == 'success' }}
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.scenario-evaluator.result == 'success' || (needs.scenario-evaluator.result == 'skipped' && inputs.evaluators == '')) }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
