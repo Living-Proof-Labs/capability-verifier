@@ -8,8 +8,8 @@
   fails closed (the relock must drop the pin).
 - The pin alone starts no Scenario job and writes no card.
 
-The strict xfails below are open findings on PR 306. When one is fixed, its xfail
-turns into a failure: remove the marker so it becomes a normal test.
+The runtime-import, world-graded-refusal and unsupported-run checks below
+were strict xfails in Vera's review of PR 306 and are now ordinary tests.
 """
 
 from __future__ import annotations

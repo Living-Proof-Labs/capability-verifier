@@ -762,11 +762,13 @@ The messages:
 
 On a `0.2.0` lock, `evaluators.livingproof-evaluator-scenario` is optional.
 A lock without that pin is accepted. When the pin is present, `lock --check`
-checks out `releases.verifier` and compares the pin with that tree only if
-that verifier still requests the package. Callers declare Scenario with a
-declaration line, for example
+always checks out `releases.verifier` and compares the pin with that tree.
+If that verifier no longer requests the package in its runtime dependencies,
+the comparison fails closed (`the verifier pyproject.toml does not request
+livingproof-evaluator-scenario`) and the relock must drop the pin. Callers
+declare Scenario with a declaration line, for example
 `Living-Proof-Labs/livingproof-evaluator-scenario@v1.9.0/livingproof-evaluator.json`.
-When a comparison does run, three checks have to hold:
+When a comparison runs, three checks have to hold:
 
 1. `pyproject.toml` requests `livingproof-evaluator-scenario` from the locked repository at the locked tag. The dependency text is `livingproof-evaluator-scenario @ git+https://github.com/{repository}[.git]@{tag}`.
 2. `uv.lock` resolves that package to the same repository, tag and commit. The source text is `https://github.com/{repository}[.git]?rev={tag}#{commit}`.

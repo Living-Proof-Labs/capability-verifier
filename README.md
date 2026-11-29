@@ -292,7 +292,7 @@ must be new; move prior artifacts aside before repeating a local export.
 
 ## Walk-hallway evaluators
 
-`capability_verifier.hallway` assesses each `livingproof-hallway-observation/1.0.0` or `/2.0.0` trial with
+`capability_verifier.grades` assesses each `livingproof-hallway-observation/1.0.0` or `/2.0.0` trial with
 four deterministic evaluators: `hallway-exit-reached`, `hallway-lateral-limit`,
 `hallway-wall-contact` and `hallway-fall`. It judges each trial with `all-required-v1`. Seeded trials then aggregate k of N with a
 Wilson 95% interval. Compared repeats are one outcome; see Accepted hallway evidence. Each rationale names the check, the time and the
