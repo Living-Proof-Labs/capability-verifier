@@ -17,8 +17,10 @@ from __future__ import annotations
 import ast
 import copy
 import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -181,6 +183,42 @@ def _runtime_imports() -> list[str]:
 )
 def test_the_verifier_source_does_not_import_the_scenario_package():
     assert _runtime_imports() == []
+
+
+def test_declared_evaluate_and_grades_import_without_the_scenario_package():
+    """A runtime-only install (no dev group) can import the loader modules."""
+    script = (
+        "import importlib.abc, importlib.machinery, sys\n"
+        "class Block(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, fullname, path, target=None):\n"
+        "        if fullname == 'livingproof_evaluator_scenario' or "
+        "fullname.startswith('livingproof_evaluator_scenario.'):\n"
+        "            raise ModuleNotFoundError(fullname)\n"
+        "        return None\n"
+        "sys.meta_path.insert(0, Block())\n"
+        "for name in list(sys.modules):\n"
+        "    if name == 'livingproof_evaluator_scenario' or "
+        "name.startswith('livingproof_evaluator_scenario.') "
+        "or name.startswith('capability_verifier'):\n"
+        "        del sys.modules[name]\n"
+        "import capability_verifier.declared\n"
+        "import capability_verifier.evaluate\n"
+        "import capability_verifier.grades\n"
+        "import capability_verifier.evaluators\n"
+        "print('ok')\n"
+    )
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(ROOT / "src")
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    done = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr or done.stdout
+    assert done.stdout.strip() == "ok"
 
 
 def _fake_run(calls):
