@@ -78,3 +78,35 @@ def test_the_built_wheel_includes_package_data_json(tmp_path):
         names = set(archive.namelist())
     missing = [name for name in PACKAGE_DATA if name not in names]
     assert missing == [], f"wheel is missing package data: {missing}"
+
+
+def test_every_non_python_file_under_src_ships_in_the_wheel(tmp_path):
+    """Every data file next to the modules is in the wheel, and nothing outside the package is.
+
+    Generalises the two named schemas above, so a new data file under
+    ``src/capability_verifier`` that the package-data globs miss fails here.
+    """
+    work = tmp_path / "src-tree"
+    work.mkdir()
+    shutil.copy(ROOT / "pyproject.toml", work / "pyproject.toml")
+    license_file = ROOT / "LICENSE"
+    if license_file.is_file():
+        shutil.copy(license_file, work / "LICENSE")
+    shutil.copytree(
+        ROOT / "src", work / "src", ignore=shutil.ignore_patterns("__pycache__", "*.pyc")
+    )
+    out = tmp_path / "dist"
+    subprocess.run(["uv", "build", "--wheel", "--out-dir", str(out)], cwd=work, check=True)
+    (wheel,) = out.glob("capability_verifier-*.whl")
+    with zipfile.ZipFile(wheel) as archive:
+        names = set(archive.namelist())
+    package = work / "src" / "capability_verifier"
+    expected = {
+        f"capability_verifier/{path.relative_to(package).as_posix()}"
+        for path in package.rglob("*")
+        if path.is_file() and path.suffix != ".py"
+    }
+    assert expected, "expected at least one data file under src/capability_verifier"
+    assert sorted(expected - names) == []
+    tops = {name.split("/", 1)[0] for name in names}
+    assert {top for top in tops if not top.endswith(".dist-info")} == {"capability_verifier"}
