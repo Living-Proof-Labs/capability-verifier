@@ -22,6 +22,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -77,16 +78,41 @@ def fetch_catalogs() -> None:
     )
 
 
+def dependency_overrides(dest: Path) -> Path:
+    """The project's uv override-dependencies, as a requirements file.
+
+    ``livingproof-evaluator-scenario`` v1.5.3 requests the parameter package at
+    specs v2.2.0, and this verifier pins v2.3.0 (the bytes are identical).
+    Installing the wheel outside the repo would see both URLs unless the same
+    override in pyproject.toml is applied.
+    """
+    document = tomllib.loads((ROOT / "pyproject.toml").read_bytes())
+    lines = document["tool"]["uv"]["override-dependencies"]
+    path = dest / "overrides.txt"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
 def install_wheel(wheel: Path, venv: Path) -> Path:
     python = venv / "bin" / "python"
     subprocess.run(["uv", "venv", "-q", "--python", "3.12", str(venv)], check=True)
     env = os.environ.copy()
     env["VIRTUAL_ENV"] = str(venv)
     env.pop("PYTHONPATH", None)
+    overrides = dependency_overrides(venv)
     # Install from a directory that is not the repo, so uv does not read the
     # project's dev group or add the checkout as a source.
     subprocess.run(
-        ["uv", "pip", "install", "--python", str(python), str(wheel)],
+        [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            str(python),
+            "--overrides",
+            str(overrides),
+            str(wheel),
+        ],
         cwd=venv,
         check=True,
         env=env,

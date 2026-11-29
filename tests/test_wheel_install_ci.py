@@ -43,7 +43,8 @@ def test_the_wheel_install_job_gates_release_and_the_verification_gate():
 
 def test_the_wheel_install_script_installs_a_clean_runtime_only_venv():
     text = SCRIPT.read_text(encoding="utf-8")
-    assert '"uv", "pip", "install"' in text or "uv pip install" in text
+    assert '"pip"' in text and '"install"' in text
+    assert '"uv"' in text
     assert "dev group" in text or "dependency-groups" in text or "no dev group" in text
     assert "walk_packages" in text
     assert "refusal.schema" in text
@@ -52,6 +53,8 @@ def test_the_wheel_install_script_installs_a_clean_runtime_only_venv():
     assert "corner" in text and "g1-stock" in text
     assert "PYTHONPATH" in text
     assert "repo src is on sys.path" in text or "src is on sys.path" in text
+    assert "--overrides" in text
+    assert "override-dependencies" in text
 
 
 def test_the_built_wheel_includes_package_data_json(tmp_path):
