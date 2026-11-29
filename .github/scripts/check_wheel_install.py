@@ -86,7 +86,7 @@ def dependency_overrides(dest: Path) -> Path:
     Installing the wheel outside the repo would see both URLs unless the same
     override in pyproject.toml is applied.
     """
-    document = tomllib.loads((ROOT / "pyproject.toml").read_bytes())
+    document = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     lines = document["tool"]["uv"]["override-dependencies"]
     path = dest / "overrides.txt"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
