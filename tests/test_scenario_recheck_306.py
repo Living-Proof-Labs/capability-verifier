@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Vera's recheck of PR 306 (cv#292 step two).
 
-Passing tests keep the review's Low fixes and the lock-pin docs in place. The
-strict xfails are open findings: when one is fixed it turns red, so remove its
-marker and keep it as an ordinary test.
+Passing tests keep the review's Low fixes and the lock-pin docs in place, and
+pin that verify-time grades need no Scenario package. The remaining strict
+marker is the both-phase world check.
 """
 
 from __future__ import annotations
@@ -85,11 +85,6 @@ def test_both_phases_refuse_when_only_media_names_the_world(tmp_path):
     assert not any("-m" in c for c in calls), "the v1.6.0 trial ran on world-graded evidence"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="PR 306 recheck High: verify-time grades still import "
-    "livingproof_evaluator_scenario.checks (now a dev-group-only package)",
-)
 def test_a_verify_time_grade_needs_no_scenario_package():
     script = BLOCK + (
         "from pathlib import Path\n"
