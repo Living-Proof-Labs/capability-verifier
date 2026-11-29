@@ -1327,8 +1327,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if len(args) != 3:
         print(
-            "usage: collect_evaluator_results.py BUNDLE_MANIFEST RESULTS_DIR REPORT_DIR\n"
-            "       collect_evaluator_results.py --place-integrity REPORT_DIR",
+            "usage: collect.py BUNDLE_MANIFEST RESULTS_DIR REPORT_DIR\n"
+            "       collect.py --place-integrity REPORT_DIR",
             file=sys.stderr,
         )
         return 2

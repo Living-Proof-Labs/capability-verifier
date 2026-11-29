@@ -15,7 +15,7 @@ import subprocess
 import pytest
 from test_walk_hallway_workflow import (
     _bundle_with_varied_durations,
-    _isolated_collector,
+    _checkout_collector,
     _reporter_3_6_0,
     _step,
 )
@@ -64,7 +64,7 @@ def _run(job, tmp_path, result):
     env["EVALUATOR_RESULTS_PATTERN"] = "evaluator-results-*-playground"
     for name in ("Append each evaluator's result documents", "Validate, then render"):
         subprocess.run(
-            ["bash", "-e", "-c", _isolated_collector(_step(name), job)],
+            ["bash", "-e", "-c", _checkout_collector(_step(name), job)],
             cwd=job,
             env=env,
             check=True,

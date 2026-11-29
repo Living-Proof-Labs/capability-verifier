@@ -896,7 +896,7 @@ return), not a non-breaking space. An `https://` run that is not a real link, su
 `https://*bold*`, is still escaped. `report.html` HTML-escapes the original line once, so `&` is
 `&amp;` and is not escaped again. The reporter has no integrity input,
 so the workflow places the lines after rendering
-(`collect_evaluator_results.py --place-integrity reports`) and before it writes `SHA256SUMS`, so
+(`collect.py --place-integrity reports`) and before it writes `SHA256SUMS`, so
 the sums cover the edited files. The reporter's own grade line is unchanged.
 
 ## Recordings in the scenario media job

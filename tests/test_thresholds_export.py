@@ -129,7 +129,7 @@ def test_substituted_thresholds_fail(tmp_path):
 def test_the_report_job_copies_thresholds_into_the_uploaded_directory():
     text = (ROOT / ".github/workflows/scenario.yml").read_text(encoding="utf-8")
     command = (
-        "python3 /tmp/collect_evaluator_results.py "
+        "python3 workflow-src/src/capability_verifier/collect.py "
         "verified/bundle/manifest.json evaluator-results reports"
     )
     assert command in text
