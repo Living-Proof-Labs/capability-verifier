@@ -27,6 +27,8 @@ import os
 import re
 import subprocess
 import urllib.request
+import warnings
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -105,14 +107,74 @@ def test_the_resolve_step_returns_the_highest_plain_tag_and_every_tag_is_plain()
     assert _run_resolve(REPO_URL) == highest
 
 
-@network
-def test_the_resolved_tag_is_the_latest_published_release_whose_run_passed_task_demo():
-    tag = _run_resolve(REPO_URL)
-    release = _api("releases/latest")
-    assert release["tag_name"] == tag, (
+# A release takes about 40 minutes from tag to publish: the release job pushes the tag and a
+# draft, and release-reports publishes it at the end of the same run. In that window the
+# newest tag is ahead of the latest published release, which is not drift. Past this bound,
+# or once that run has finished without publishing, it is (the v1.16.0 case, #303/#304).
+RELEASE_WINDOW = timedelta(hours=2)
+VERIFY_RUNS = "actions/workflows/verify.yml/runs?event=push&branch=main&per_page=20&head_sha="
+
+
+def _published_release_to_check(tag: str, api, now: datetime) -> tuple[dict, str | None]:
+    """The published release the README's links should match, and a note when it isn't ``tag``.
+
+    ``tag`` is what the Quickstart resolves. If its release is published, check that one. If
+    not, pass on the previous published release only while ``tag``'s own release run on main
+    is still going and started within RELEASE_WINDOW; otherwise the README sends readers to a
+    tag with no published release, and that fails.
+    """
+    release = api("releases/latest")
+    if release["tag_name"] == tag:
+        return release, None
+    drift = (
         f"the Quickstart clones {tag} but the latest published release is "
         f"{release['tag_name']}; its report link would show a different release"
     )
+    commit = api(f"commits/{tag}")["sha"]
+    runs = [
+        run
+        for run in api(VERIFY_RUNS + commit)["workflow_runs"]
+        if (run["name"], run["event"], run["head_branch"], run["head_sha"])
+        == ("Verify and release", "push", "main", commit)
+    ]
+    assert runs, f"{drift}, and no Verify and release run on main built {commit}"
+    run = max(runs, key=lambda r: (r["run_started_at"], r["id"]))
+    started = datetime.fromisoformat(run["run_started_at"].replace("Z", "+00:00"))
+    if run["status"] == "completed":
+        # release-reports publishes inside the run, so a finished run has published or failed.
+        # Look once more in case it published between the two reads.
+        release = api("releases/latest")
+        assert release["tag_name"] == tag, (
+            f"{drift}: run {run['id']} finished ({run['conclusion']}) without publishing {tag}"
+        )
+        return release, None
+    assert now - started <= RELEASE_WINDOW, (
+        f"{drift}: run {run['id']} has been {run['status']} since {run['run_started_at']}, "
+        f"longer than {RELEASE_WINDOW}"
+    )
+    version = _version(tag)
+    assert _version(release["tag_name"]) < version, drift
+    return release, (
+        f"{tag} is still being released by run {run['id']} ({run['status']}, started "
+        f"{run['run_started_at']}); checking the previous published release "
+        f"{release['tag_name']} instead"
+    )
+
+
+def _version(tag: str) -> tuple[int, ...]:
+    match = PLAIN.match(tag)
+    assert match, f"{tag} is not a plain vX.Y.Z tag"
+    return tuple(int(p) for p in match.groups())
+
+
+@network
+def test_the_resolved_tag_is_the_latest_published_release_whose_run_passed_task_demo():
+    release, note = _published_release_to_check(
+        _run_resolve(REPO_URL), _api, datetime.now(timezone.utc)
+    )
+    if note:
+        warnings.warn(note, stacklevel=1)
+    tag = release["tag_name"]
     names = {asset["name"] for asset in release["assets"]}
     for name in [
         "report.html",
@@ -137,6 +199,89 @@ def test_the_resolved_tag_is_the_latest_published_release_whose_run_passed_task_
     (verify,) = [job for job in jobs if job["name"] == "verify"]
     steps = {step["name"]: step["conclusion"] for step in verify["steps"]}
     assert steps.get("Run task demo") == "success"
+
+
+NOW = datetime(2026, 11, 30, 6, 0, tzinfo=timezone.utc)
+SHA = "a" * 40
+
+
+def _fake_api(latest, run=None, latest_after=None):
+    """Mocked GitHub API: releases/latest, commits/<tag> and the tag commit's runs."""
+    reads = iter([latest, latest_after or latest])
+
+    def api(path):
+        if path == "releases/latest":
+            return {"tag_name": next(reads), "assets": []}
+        if path.startswith("commits/"):
+            return {"sha": SHA}
+        if path == VERIFY_RUNS + SHA:
+            return {"workflow_runs": [run] if run else []}
+        raise AssertionError(f"unexpected request {path}")
+
+    return api
+
+
+def _run(status, conclusion=None, started=NOW - timedelta(minutes=20)):
+    return {
+        "id": 7,
+        "name": "Verify and release",
+        "event": "push",
+        "head_branch": "main",
+        "head_sha": SHA,
+        "status": status,
+        "conclusion": conclusion,
+        "run_started_at": started.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+
+def test_a_published_matching_release_is_checked_directly():
+    release, note = _published_release_to_check("v4.2.2", _fake_api("v4.2.2"), NOW)
+    assert (release["tag_name"], note) == ("v4.2.2", None)
+
+
+@pytest.mark.parametrize("status", ["in_progress", "queued"])
+def test_a_draft_within_the_window_checks_the_previous_published_release(status):
+    release, note = _published_release_to_check("v4.2.2", _fake_api("v4.2.1", _run(status)), NOW)
+    assert release["tag_name"] == "v4.2.1"
+    assert "v4.2.2 is still being released by run 7" in note
+    assert "checking the previous published release v4.2.1" in note
+
+
+def test_a_draft_past_the_window_is_drift():
+    late = _run("in_progress", started=NOW - RELEASE_WINDOW - timedelta(minutes=1))
+    with pytest.raises(AssertionError, match="longer than 2:00:00"):
+        _published_release_to_check("v4.2.2", _fake_api("v4.2.1", late), NOW)
+
+
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "success"])
+def test_a_finished_run_that_did_not_publish_is_drift(conclusion):
+    with pytest.raises(AssertionError, match=f"finished \\({conclusion}\\) without publishing"):
+        _published_release_to_check(
+            "v4.2.2", _fake_api("v4.2.1", _run("completed", conclusion)), NOW
+        )
+
+
+def test_a_run_that_published_between_the_reads_passes():
+    api = _fake_api("v4.2.1", _run("completed", "success"), latest_after="v4.2.2")
+    release, note = _published_release_to_check("v4.2.2", api, NOW)
+    assert (release["tag_name"], note) == ("v4.2.2", None)
+
+
+def test_a_tag_with_no_release_run_on_main_is_drift():
+    with pytest.raises(AssertionError, match="no Verify and release run on main built"):
+        _published_release_to_check("v4.2.2", _fake_api("v4.2.1"), NOW)
+
+
+def test_a_run_for_another_branch_or_commit_does_not_count():
+    other = {**_run("in_progress"), "head_branch": "ci/x"}
+    with pytest.raises(AssertionError, match="no Verify and release run on main built"):
+        _published_release_to_check("v4.2.2", _fake_api("v4.2.1", other), NOW)
+
+
+def test_a_published_but_mismatched_newer_release_is_drift():
+    # The latest published release is ahead of the tag the Quickstart resolves.
+    with pytest.raises(AssertionError, match="latest published release is v4.3.0"):
+        _published_release_to_check("v4.2.2", _fake_api("v4.3.0", _run("in_progress")), NOW)
 
 
 @network
