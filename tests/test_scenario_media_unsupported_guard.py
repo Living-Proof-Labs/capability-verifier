@@ -97,7 +97,7 @@ def test_an_unsupported_run_writes_the_scenario_evaluator_note_and_exits_0(tmp_p
     assert "unsupported=true" in output.splitlines()
     note = tmp_path / "evaluator-results/livingproof-scenario-media/UNSUPPORTED.txt"
     assert note.read_text(encoding="utf-8") == NOTE + "\n"
-    tool = (ROOT / "tools/run_scenario_evaluator.py").read_text(encoding="utf-8")
+    tool = (ROOT / "src/capability_verifier/evaluators.py").read_text(encoding="utf-8")
     assert NOTE in tool
 
 
@@ -145,6 +145,7 @@ def test_the_end_to_end_case_expects_the_media_note():
     assert expected["evaluator-results-livingproof-scenario-media-stock"] == {
         "livingproof-scenario-media/UNSUPPORTED.txt": NOTE
     }
-    assert expected["evaluator-results-livingproof-scenario-stock"] == {
-        "livingproof-scenario/UNSUPPORTED.txt": NOTE
-    }
+    trial = expected["evaluator-results-livingproof-scenario-stock"]
+    assert trial["livingproof-scenario/UNSUPPORTED.txt"] == NOTE
+    assert trial["livingproof-scenario/note.txt"] == NOTE
+    assert trial["evaluators-provenance.json"] == "file"

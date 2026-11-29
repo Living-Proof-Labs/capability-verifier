@@ -1,6 +1,6 @@
 {
   "format": "capability-verifier-scenario-e2e/0.1",
-  "$comment": "Cards from the first scenario-e2e run of this check, Verify run 46304811385 (PR 308 at cb34942). On main, walk-hallway is routed declared (Scenario v1.6.0 through this commit's loader) and walk-corner-left is routed wrapper (evaluator-scenario v1.5.3 at the lock pin). The unsupported case finishes scenario-media with scenario-evaluator's UNSUPPORTED note, from the guard in scenario.yml (#307).",
+  "$comment": "Cards after PR 306 merged main (PR 308 / #307). Walk-hallway and walk-corner-left are both routed declared through Scenario v1.9.0; v1.6.0 is refused for world-graded evidence. The corner card is five corner steps, all PASS. The unsupported case still finishes scenario-media with the guard's UNSUPPORTED note. The trial job's declared skip also writes note.txt and evaluators-provenance.json (no install, so no scenario-provenance file).",
   "cases": {
     "g1-stock-walk-corner-left": {
       "capability-report-stock": {
@@ -13,6 +13,8 @@
         "thresholds.json": "file"
       },
       "evaluator-results-livingproof-scenario-media-stock": {
+        "evaluators-provenance.json": "file",
+        "livingproof-scenario.scenario-provenance.json": "file",
         "livingproof-scenario-media/media/thresholds.json": "file",
         "livingproof-scenario-media/stock-seed-01.json": {
           "corner-exit-reached": "PASS",
@@ -23,6 +25,8 @@
         }
       },
       "evaluator-results-livingproof-scenario-stock": {
+        "evaluators-provenance.json": "file",
+        "livingproof-scenario.scenario-provenance.json": "file",
         "livingproof-scenario/stock-seed-01.json": {
           "corner-exit-reached": "PASS",
           "corner-turned": "PASS",
@@ -82,7 +86,9 @@
         "livingproof-scenario-media/UNSUPPORTED.txt": "no trial: precondition scenario_supported unmet"
       },
       "evaluator-results-livingproof-scenario-stock": {
-        "livingproof-scenario/UNSUPPORTED.txt": "no trial: precondition scenario_supported unmet"
+        "evaluators-provenance.json": "file",
+        "livingproof-scenario/UNSUPPORTED.txt": "no trial: precondition scenario_supported unmet",
+        "livingproof-scenario/note.txt": "no trial: precondition scenario_supported unmet"
       }
     }
   }
