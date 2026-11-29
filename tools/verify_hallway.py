@@ -299,12 +299,22 @@ def _export(
     if declared:
         # Write the declared tag and commit as they are; do not invent v0.0.0.
         released = True
-    # Always use the checkout next to this tool. After a wheel install,
-    # repo_root() is the venv, not the fetched catalogs.
-    with checkout(ROOT / ".specs-hallway", ROOT / ".worlds"):
-        result = hallway.verify(
-            manifest_path
-        )  # raises ManifestError for JSON, fields, plan, trials
+    if declared:
+        with checkout(ROOT / ".specs-hallway", ROOT / ".worlds"):
+            result = hallway.verify(manifest_path)
+    else:
+        # Prefer catalogs next to this tool (a repo checkout or a wheel-install
+        # gate that fetched them here). Tests copy only tools/ into a temp tree;
+        # without a catalog there, repo_root() is the imported package's tree.
+        specs = ROOT / ".specs-hallway"
+        worlds = ROOT / ".worlds"
+        if specs.is_dir():
+            with checkout(specs, worlds if worlds.is_dir() else None):
+                result = hallway.verify(manifest_path)
+        else:
+            result = hallway.verify(
+                manifest_path
+            )  # raises ManifestError for JSON, fields, plan, trials
     if result["summary"]["grade"] == hallway.UNSUPPORTED:
         # The reporter bundle has no UNSUPPORTED status. The published report is still written.
         evidence = json.loads(manifest_path.read_text())
