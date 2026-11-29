@@ -8,7 +8,7 @@ no dev group, no editable install, and no repo ``src/`` on ``sys.path``.
 
     check_wheel_install.py
 
-Fetches each fixture's declared catalogs, builds the
+Fetches the locked hallway and worlds catalogs when needed, builds the
 wheel, installs it into a temporary venv, imports every
 ``capability_verifier`` module, checks that every package-data file under
 ``src/capability_verifier`` is in the install (and that the refusal schema
@@ -29,15 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src" / "capability_verifier"
 PACKAGE = "capability_verifier"
-HALLWAY = (
-    ROOT
-    / "tests"
-    / "fixtures"
-    / "lpv-run-43402628666"
-    / "unitree-g1-stock"
-    / "evidence"
-    / "manifest.json"
-)
+HALLWAY = ROOT / "tests" / "fixtures" / "hallway" / "evidence-2.0.0" / "manifest.json"
 CORNER = ROOT / "tests" / "fixtures" / "corner" / "g1-stock" / "manifest.json"
 REFUSAL_SCHEMA = "livingproof-verification-refusal-0.1.schema.json"
 
@@ -78,10 +70,9 @@ def build_wheel(dest: Path) -> Path:
     return wheels[0]
 
 
-def fetch_catalogs(manifest: Path) -> None:
-    """Checkout the specs and world the evidence lock declared."""
+def fetch_catalogs() -> None:
     subprocess.run(
-        [sys.executable, str(ROOT / "tools" / "fetch_hallway_specs.py"), "--from", str(manifest)],
+        [sys.executable, str(ROOT / "tools" / "fetch_hallway_specs.py")],
         cwd=ROOT,
         check=True,
     )
@@ -203,13 +194,7 @@ def run_verify(python: Path, manifest: Path, out: Path) -> None:
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env.setdefault("LIVINGPROOF_VERIFIER_VERSION", "dev")
     subprocess.run(
-        [
-            str(python),
-            str(ROOT / "tools" / "verify_hallway.py"),
-            str(manifest),
-            str(out),
-            "--declared",
-        ],
+        [str(python), str(ROOT / "tools" / "verify_hallway.py"), str(manifest), str(out)],
         cwd=out.parent,
         check=True,
         env=env,
@@ -229,9 +214,8 @@ def main() -> None:
             raise SystemExit("wheel is missing package data: " + ", ".join(sorted(missing)))
         python = install_wheel(wheel, tmp / "venv")
         check_install(python, tmp / "venv")
-        fetch_catalogs(HALLWAY)
+        fetch_catalogs()
         run_verify(python, HALLWAY, tmp / "out" / "hallway")
-        fetch_catalogs(CORNER)
         run_verify(python, CORNER, tmp / "out" / "corner")
     print("wheel-install gate passed")
 

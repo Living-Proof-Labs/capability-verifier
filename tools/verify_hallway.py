@@ -299,10 +299,9 @@ def _export(
     if declared:
         # Write the declared tag and commit as they are; do not invent v0.0.0.
         released = True
-    if declared:
-        with checkout(ROOT / ".specs-hallway", ROOT / ".worlds"):
-            result = hallway.verify(manifest_path)
-    else:
+    # Always use the checkout next to this tool. After a wheel install,
+    # repo_root() is the venv, not the fetched catalogs.
+    with checkout(ROOT / ".specs-hallway", ROOT / ".worlds"):
         result = hallway.verify(
             manifest_path
         )  # raises ManifestError for JSON, fields, plan, trials

@@ -49,8 +49,7 @@ def test_the_wheel_install_script_installs_a_clean_runtime_only_venv():
     assert "walk_packages" in text
     assert "refusal.document_schema" in text
     assert "tools/verify_hallway.py" in text or "verify_hallway.py" in text
-    assert "lpv-run-43402628666" in text
-    assert "--declared" in text
+    assert "evidence-2.0.0" in text
     assert "corner" in text and "g1-stock" in text
     assert "PYTHONPATH" in text
     assert "repo src is on sys.path" in text or "src is on sys.path" in text
