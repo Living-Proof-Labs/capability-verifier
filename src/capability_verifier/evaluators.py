@@ -709,14 +709,16 @@ def _fresh_output(out: Path, evaluator_id: str) -> Path:
     return target
 
 
-def scenario_catalog(specs_root: Path | None):
-    """Read scenario parameters from ``specs_root`` while a scenario runs.
+def scenario_catalog(specs_root: Path | None, worlds_root: Path | None = None):
+    """Read scenario parameters and world documents from the caller catalogs.
 
-    None keeps the lookup next to the imported package.
+    None keeps each lookup next to the imported package, which is the wrong
+    tree when the package is a separate checkout (the scenario-e2e workflow
+    puts the loader on ``workflow-src`` and fetches worlds into the job cwd).
     """
     from capability_verifier.scenario_parameters import checkout
 
-    return checkout(specs_root)
+    return checkout(specs_root, worlds_root)
 
 
 def _uses_world(manifest: dict) -> bool:
@@ -852,16 +854,6 @@ def _run_process(
     return _finish(base, code, "failure", _last_line(stderr), out)
 
 
-def _needs_world_file(arguments) -> bool:
-    """True when media arguments still name {world} rather than {worlds_root}."""
-    for item in arguments or []:
-        texts = [item] if isinstance(item, str) else list(item.get("then") or [])
-        for text in texts:
-            if isinstance(text, str) and re.search(r"\{world\}", text):
-                return True
-    return False
-
-
 def _argument_texts(arguments) -> list[str]:
     found = []
     for item in arguments or []:
@@ -907,14 +899,18 @@ def _descriptor_sees_the_world(descriptor: dict, phase: str) -> bool:
 
 
 def _media_ready(descriptor: dict, media_dir: Path | None, world: Path | None) -> bool:
+    """True when recordings exist and this scenario has a world document to grade them.
+
+    A media ``{worlds_root}`` token is not enough on its own. walk-hallway has
+    no world document, so a recording has no route and the media process is
+    not started.
+    """
     media = descriptor.get("media")
     if not isinstance(media, dict):
         return False
     if media_dir is None or not (media_dir / "media.json").is_file():
         return False
-    if _needs_world_file(media.get("arguments")):
-        return world is not None
-    return True
+    return world is not None
 
 
 def _execute_scenario(
@@ -1143,7 +1139,7 @@ def run_lines(
     records = []
     for item in selected:
         if item.document.get("kind") == "scenario":
-            with scenario_catalog(specs_root):
+            with scenario_catalog(specs_root, worlds_root):
                 records.append(
                     _execute_scenario(
                         item,

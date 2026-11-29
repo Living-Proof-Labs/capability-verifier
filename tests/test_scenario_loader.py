@@ -27,6 +27,7 @@ from capability_verifier.evaluators import Refusal, prepare, route_lines, run_li
 
 PAIR = ROOT / "tests" / "fixtures" / "evaluators" / "two-robot-graders.json"
 SCENARIO = ROOT / "tests" / "fixtures" / "evaluators" / "scenario.json"
+WITH_ROOTS = ROOT / "tests" / "fixtures" / "evaluators" / "scenario-with-catalog-roots.json"
 WORKFLOW = ROOT / ".github" / "workflows" / "scenario.yml"
 LINE_A = "acme/widgets@v1.2.3/scenario.json"
 LINE_B = "acme/other@v1.2.3/other.json"
@@ -210,6 +211,87 @@ def test_walk_hallway_starts_no_media_process(tmp_path):
     assert records[0].outcome == "skipped"
     assert not any("-m" in item and item[item.index("-m") + 1].endswith(".media") for item in calls)
     assert not any(command[:1] == ["uv"] for command in calls)
+
+
+def test_walk_hallway_starts_no_media_process_when_media_names_worlds_root(tmp_path):
+    """v1.9.0 media arguments name {worlds_root}, not {world}. Hallway still skips."""
+    evidence = _manifest(tmp_path / "manifest.json", HALLWAY)
+    media = tmp_path / "media"
+    media.mkdir()
+    (media / "media.json").write_text("{}\n", encoding="utf-8")
+    calls: list = []
+    records = run_lines(
+        LINE_A + "\n",
+        evidence=evidence,
+        out=tmp_path / "out",
+        media_dir=media,
+        work=tmp_path / "work",
+        phase="media",
+        kind="scenario",
+        worlds_root=tmp_path / "worlds",
+        **_lines(
+            "",
+            {LINE_A: WITH_ROOTS.read_bytes()},
+            evidence,
+            run=_run(calls, "livingproof-evaluator-scenario"),
+        ),
+    )
+    assert records[0].outcome == "skipped"
+    assert records[0].note == "no world document, so no media run"
+    assert not any("-m" in item and item[item.index("-m") + 1].endswith(".media") for item in calls)
+    assert not any(command[:1] == ["uv"] for command in calls)
+    note = tmp_path / "out" / "livingproof-scenario" / "note.txt"
+    assert note.read_text(encoding="utf-8").strip() == "no world document, so no media run"
+
+
+def test_media_run_finds_the_world_in_the_caller_worlds_checkout(tmp_path, monkeypatch):
+    """The loader must not look up the world next to the imported package."""
+    import hashlib
+
+    fixture = json.loads(
+        (ROOT / "tests" / "fixtures" / "corner" / "g1-stock" / "manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    world_bytes = b'{"id": "hallway-corner", "version": "0.1.0"}\n'
+    worlds = tmp_path / "worlds-root"
+    dest = worlds / "worlds" / "hallway-corner" / "0.1.0"
+    dest.mkdir(parents=True)
+    (dest / "world.json").write_bytes(world_bytes)
+    fixture["lock"]["content"]["world"]["sha256"] = hashlib.sha256(world_bytes).hexdigest()
+    evidence = _manifest(tmp_path / "manifest.json", fixture)
+    media = tmp_path / "media"
+    media.mkdir()
+    (media / "media.json").write_text("{}\n", encoding="utf-8")
+    empty = tmp_path / "imported-package-tree"
+    empty.mkdir()
+    monkeypatch.setattr("capability_verifier.scenario_parameters.repo_root", lambda: empty)
+    calls: list = []
+    run_lines(
+        LINE_A + "\n",
+        evidence=evidence,
+        out=tmp_path / "out",
+        media_dir=media,
+        work=tmp_path / "work",
+        phase="media",
+        kind="scenario",
+        specs_root=ROOT / ".specs-hallway",
+        worlds_root=worlds,
+        **_lines(
+            "",
+            {LINE_A: WITH_ROOTS.read_bytes()},
+            evidence,
+            run=_run(calls, "livingproof-evaluator-scenario"),
+        ),
+    )
+    command = next(
+        item for item in calls if "-m" in item and item[item.index("-m") + 1].endswith(".media")
+    )
+    assert "--worlds-root" in command
+    assert command[command.index("--worlds-root") + 1] == str(worlds)
+    copied = tmp_path / "work" / "livingproof-scenario" / "world.json"
+    assert copied.is_file()
+    assert copied.read_bytes() == world_bytes
 
 
 def test_route_selects_the_loader_for_hallway_and_world_graded(tmp_path):
