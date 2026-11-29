@@ -176,11 +176,6 @@ def _runtime_imports() -> list[str]:
     return found
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="PR 306 High: grades.py imports livingproof_evaluator_scenario.checks, "
-    "now a dev-group-only package",
-)
 def test_the_verifier_source_does_not_import_the_scenario_package():
     assert _runtime_imports() == []
 

@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Walk-hallway policy, thresholds, aggregation and bundle export.
 
-The four step checks are ``livingproof_evaluator_scenario.checks``. ``EVALUATE``
-delegates to that package. This module still resolves thresholds, applies
-all-required-v1, and writes the bundle assessments. The scenario result
-documents are written by the scenario-evaluator job, not here.
+Thresholds, world inputs, all-required-v1 and the bundle assessments live
+here. Verify-time step checks are loaded from
+``livingproof_evaluator_scenario.checks`` only when a grade is computed, so
+importing this module (and ``declared`` / ``evaluate``) does not require that
+package. Declared Scenario results are written by the declared evaluator, not
+here.
 
 Inputs are evidence only: an evidence manifest written by the simulator (it echoes the
 robot repository's verification lock, including the trial plan) and one observation
@@ -23,18 +25,35 @@ them required with ``required_assessors``. None are produced here.
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import math
 from pathlib import Path
 
-from livingproof_evaluator_scenario.checks import (
-    EVALUATE,
-    _seed,
-    assessment,
-    failure,
-)
-from livingproof_evaluator_scenario.checks import assess as _assess
 from livingproof_scenario_parameters import ScenarioParameterError, quantize_half_up_decimal_text
+
+_CHECKS_MODULE = "livingproof_evaluator_scenario.checks"
+
+
+def _scenario_checks():
+    """Load verify-time checks. Not imported at module load; not a runtime dependency."""
+    try:
+        return importlib.import_module(_CHECKS_MODULE)
+    except ModuleNotFoundError as exc:
+        raise ModuleNotFoundError(
+            "verify-time hallway checks need livingproof-evaluator-scenario; "
+            "it is not a runtime dependency of this package"
+        ) from exc
+
+
+def __getattr__(name):
+    if name in {"EVALUATE", "assessment", "failure", "_assess", "_seed"}:
+        checks = _scenario_checks()
+        if name == "_assess":
+            return checks.assess
+        return getattr(checks, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name}")
+
 
 from .scenario_parameters import (
     acceptance,
@@ -51,30 +70,33 @@ from .scenario_parameters import world_document as _world_document
 
 def exit_reached(observation, thresholds, evidence_id, seed=None):
     """Frozen check name, delegated to the scenario evaluator."""
-    return EVALUATE["hallway-exit-reached"](observation, thresholds, evidence_id, seed)
+    return _scenario_checks().EVALUATE["hallway-exit-reached"](
+        observation, thresholds, evidence_id, seed
+    )
 
 
 def lateral_limit(observation, thresholds, evidence_id, seed=None):
     """Frozen check name, delegated to the scenario evaluator."""
-    return EVALUATE["hallway-lateral-limit"](observation, thresholds, evidence_id, seed)
+    return _scenario_checks().EVALUATE["hallway-lateral-limit"](
+        observation, thresholds, evidence_id, seed
+    )
 
 
 def wall_contact(observation, thresholds, evidence_id, seed=None):
     """Frozen check name, delegated to the scenario evaluator."""
-    return EVALUATE["hallway-wall-contact"](observation, thresholds, evidence_id, seed)
+    return _scenario_checks().EVALUATE["hallway-wall-contact"](
+        observation, thresholds, evidence_id, seed
+    )
 
 
 def fall(observation, thresholds, evidence_id, seed=None):
     """Frozen check name, delegated to the scenario evaluator."""
-    return EVALUATE["hallway-fall"](observation, thresholds, evidence_id, seed)
+    return _scenario_checks().EVALUATE["hallway-fall"](observation, thresholds, evidence_id, seed)
 
 
 # Re-exported so existing callers keep `hallway.exit_reached` and the other checks.
 __all__ = [
-    "EVALUATE",
-    "assessment",
     "exit_reached",
-    "failure",
     "fall",
     "lateral_limit",
     "wall_contact",
@@ -692,15 +714,18 @@ def assess_trial(
     route. With a world, the evaluator grades every check in ``parameters`` on it.
     """
     formats = OBSERVATION_FORMATS if world is None else ROUTE_OBSERVATION_FORMATS
+    checks = _scenario_checks()
     if observation.get("format") not in formats:
         assessments = [
-            assessment(n, INSUFFICIENT, f"unknown observation format{_seed(seed)}", eid)
+            checks.assessment(
+                n, INSUFFICIENT, f"unknown observation format{checks._seed(seed)}", eid
+            )
             for n in evaluators
         ]
     elif world is None:
-        assessments = [EVALUATE[n](observation, th, eid, seed) for n in evaluators]
+        assessments = [checks.EVALUATE[n](observation, th, eid, seed) for n in evaluators]
     else:
-        assessments = _assess(observation, th, eid, seed, world=world, parameters=parameters)
+        assessments = checks.assess(observation, th, eid, seed, world=world, parameters=parameters)
     for r in recorded:  # human or agent conclusions, never generated here
         if r.get("assessor", {}).get("type") not in ASSESSOR_TYPES - {"deterministic"}:
             raise ValueError("recorded assessments must name a human or agent assessor")
@@ -923,7 +948,9 @@ def verify(manifest_path: Path, recorded: dict | None = None) -> dict:
             res = {
                 "status": INSUFFICIENT,
                 "assessments": [
-                    assessment(n, INSUFFICIENT, "evidence missing or digest mismatch", eid)
+                    _scenario_checks().assessment(
+                        n, INSUFFICIENT, "evidence missing or digest mismatch", eid
+                    )
                     for n in names
                 ],
             }
