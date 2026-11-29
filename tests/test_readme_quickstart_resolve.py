@@ -28,7 +28,7 @@ import re
 import subprocess
 import urllib.request
 import warnings
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -139,7 +139,7 @@ def _published_release_to_check(tag: str, api, now: datetime) -> tuple[dict, str
     ]
     assert runs, f"{drift}, and no Verify and release run on main built {commit}"
     run = max(runs, key=lambda r: (r["run_started_at"], r["id"]))
-    started = datetime.fromisoformat(run["run_started_at"].replace("Z", "+00:00"))
+    started = datetime.fromisoformat(run["run_started_at"])
     if run["status"] == "completed":
         # release-reports publishes inside the run, so a finished run has published or failed.
         # Look once more in case it published between the two reads.
@@ -169,9 +169,7 @@ def _version(tag: str) -> tuple[int, ...]:
 
 @network
 def test_the_resolved_tag_is_the_latest_published_release_whose_run_passed_task_demo():
-    release, note = _published_release_to_check(
-        _run_resolve(REPO_URL), _api, datetime.now(timezone.utc)
-    )
+    release, note = _published_release_to_check(_run_resolve(REPO_URL), _api, datetime.now(UTC))
     if note:
         warnings.warn(note, stacklevel=1)
     tag = release["tag_name"]
@@ -201,7 +199,7 @@ def test_the_resolved_tag_is_the_latest_published_release_whose_run_passed_task_
     assert steps.get("Run task demo") == "success"
 
 
-NOW = datetime(2026, 11, 30, 6, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 30, 6, 0, tzinfo=UTC)
 SHA = "a" * 40
 
 
