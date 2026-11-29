@@ -74,7 +74,7 @@
     "arguments": {
       "type": "array",
       "minItems": 1,
-      "description": "Ordered arguments of the trial run. A top-level string may contain {evidence_manifest} and {result}, and may not contain {media_dir}, {world}, or {identity}. {result} is the path of one result file. integrity and advisory write that file. It is not a directory. {result_dir} is a directory a scenario run writes into. The per-trial result files in that directory are the results, and each one carries the declared result format. thresholds.json and any other file in the directory are not results. {result_dir} and {thresholds} may appear in a trial argument, including inside then, only when kind is scenario. integrity and advisory reject them. {media_dir} may appear only in a conditional whose if is media_dir, or in media.arguments. {world} and {identity} may appear only in media.arguments. {evidence_manifest} must appear in a top-level string. integrity and advisory must also include {result} there. scenario must include {result_dir} there. Conditionals do not nest.",
+      "description": "Ordered arguments of the trial run. A top-level string may contain {evidence_manifest} and {result}, and may not contain {media_dir}, {world}, or {identity}. {result} is the path of one result file. integrity and advisory write that file. It is not a directory. {result_dir} is a directory a scenario run writes into. The per-trial result files in that directory are the results, and each one carries the declared result format. thresholds.json and any other file in the directory are not results. {result_dir} and {thresholds} may appear in a trial argument, including inside then, only when kind is scenario. integrity and advisory reject them. {media_dir} may appear only in a conditional whose if is media_dir, or in media.arguments. {specs_root} and {worlds_root} are optional catalog inputs. Each may appear only in a conditional whose if names it, and only when kind is scenario. A consumer with no such checkout leaves the input out and the conditional drops. integrity and advisory reject both. {world} and {identity} may appear only in media.arguments. {evidence_manifest} must appear in a top-level string. integrity and advisory must also include {result} there. scenario must include {result_dir} there. Conditionals do not nest.",
       "items": {
         "oneOf": [
           {"$ref": "#/$defs/argument_without_media_dir"},
@@ -88,7 +88,7 @@
     "media": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The media run: a second process, used when this implementation grades recordings. integrity and advisory reject this key. A consumer runs the media run only when it has both a media directory and a world document; otherwise it runs no media process and writes no media result. The consumer substitutes {result_dir} separately from the trial run. `{result_dir}` is a directory a scenario run writes into. The per-trial result files in that directory are the results, and each one carries the declared result format. `thresholds.json` and any other file in the directory are not results. arguments is a flat list of strings. {evidence_manifest}, {media_dir}, and {result_dir} must each appear. {world} and {identity} may appear here. {identity} is the --identity string the media CLI records, stored as the evaluator input URI. Today's value is git+https://github.com/<owner>/<repo>@<commit>; the flag also accepts a commit or an image digest. Conditionals are not used: this object is already the media run.",
+      "description": "The media run: a second process, used when this implementation grades recordings. integrity and advisory reject this key. A consumer runs the media run only when it has both a media directory and a world document; otherwise it runs no media process and writes no media result. The consumer substitutes {result_dir} separately from the trial run. `{result_dir}` is a directory a scenario run writes into. The per-trial result files in that directory are the results, and each one carries the declared result format. `thresholds.json` and any other file in the directory are not results. arguments is a list of strings, plus the two catalog conditionals. {evidence_manifest}, {media_dir}, and {result_dir} must each appear. {world} and {identity} may appear here. {identity} is the --identity string the media CLI records, stored as the evaluator input URI. Today's value is git+https://github.com/<owner>/<repo>@<commit>; the flag also accepts a commit or an image digest. {specs_root} and {worlds_root} may appear here, each only in a conditional whose if names it, as in the trial run. No other conditional is used: this object is already the media run. A world document is the `{world}` file or, when `media.arguments` names `{worlds_root}`, the world the manifest's lock names inside that worlds root.",
       "required": ["module", "arguments"],
       "properties": {
         "module": {
@@ -99,7 +99,12 @@
         "arguments": {
           "type": "array",
           "minItems": 1,
-          "items": {"$ref": "#/$defs/media_argument"},
+          "items": {
+            "oneOf": [
+              {"$ref": "#/$defs/media_argument"},
+              {"$ref": "#/$defs/media_conditional"}
+            ]
+          },
           "allOf": [
             {"contains": {"type": "string", "pattern": "\\{evidence_manifest\\}"}},
             {"contains": {"type": "string", "pattern": "\\{media_dir\\}"}},
@@ -213,12 +218,34 @@
     },
     {
       "if": {
+        "properties": {"kind": {"const": "integrity"}},
+        "required": ["kind"]
+      },
+      "then": {
+        "properties": {
+          "arguments": {"$ref": "#/$defs/no_catalog_roots"}
+        }
+      }
+    },
+    {
+      "if": {
         "properties": {"kind": {"const": "advisory"}},
         "required": ["kind"]
       },
       "then": {
         "properties": {
           "arguments": {"$ref": "#/$defs/no_thresholds"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"kind": {"const": "advisory"}},
+        "required": ["kind"]
+      },
+      "then": {
+        "properties": {
+          "arguments": {"$ref": "#/$defs/no_catalog_roots"}
         }
       }
     },
@@ -300,10 +327,30 @@
       "pattern": "^(?:[^{}\\u0000]|\\{(?:evidence_manifest|result|result_dir|thresholds)\\})*(?!\\n)$",
       "description": "A top-level argument, or an argument in a conditional whose if is not media_dir. The brace tokens it may contain are {evidence_manifest}, {result}, {result_dir}, and {thresholds}. integrity and advisory reject {thresholds} and {result_dir}. scenario rejects {result}. It may not contain {media_dir}, {world}, or {identity}."
     },
+    "specs_argument": {
+      "type": "string",
+      "pattern": "^(?:[^{}\\u0000]|\\{(?:evidence_manifest|result|result_dir|thresholds|specs_root)\\})*(?!\\n)$",
+      "description": "An argument string inside a conditional whose if is specs_root. The brace tokens it may contain are {evidence_manifest}, {result}, {result_dir}, {thresholds}, and {specs_root}. integrity and advisory reject the conditional. scenario rejects {result}. It may not contain {media_dir}, {world}, {worlds_root}, or {identity}. NUL is rejected. A newline is allowed."
+    },
+    "worlds_argument": {
+      "type": "string",
+      "pattern": "^(?:[^{}\\u0000]|\\{(?:evidence_manifest|result|result_dir|thresholds|worlds_root)\\})*(?!\\n)$",
+      "description": "An argument string inside a conditional whose if is worlds_root. The brace tokens it may contain are {evidence_manifest}, {result}, {result_dir}, {thresholds}, and {worlds_root}. integrity and advisory reject the conditional. scenario rejects {result}. It may not contain {media_dir}, {world}, {specs_root}, or {identity}. NUL is rejected. A newline is allowed."
+    },
     "media_argument": {
       "type": "string",
       "pattern": "^(?:[^{}\\u0000]|\\{(?:evidence_manifest|media_dir|result_dir|world|identity)\\})*(?!\\n)$",
       "description": "An argument of the media run. The brace tokens it may contain are {evidence_manifest}, {media_dir}, {result_dir}, {world}, and {identity}. It may not contain {result}. NUL is rejected. A newline is allowed."
+    },
+    "media_specs_argument": {
+      "type": "string",
+      "pattern": "^(?:[^{}\\u0000]|\\{(?:evidence_manifest|media_dir|result_dir|world|identity|specs_root)\\})*(?!\\n)$",
+      "description": "An argument of the media run inside a conditional whose if is specs_root. The brace tokens it may contain are {evidence_manifest}, {media_dir}, {result_dir}, {world}, {identity}, and {specs_root}. It may not contain {result} or {worlds_root}. NUL is rejected. A newline is allowed."
+    },
+    "media_worlds_argument": {
+      "type": "string",
+      "pattern": "^(?:[^{}\\u0000]|\\{(?:evidence_manifest|media_dir|result_dir|world|identity|worlds_root)\\})*(?!\\n)$",
+      "description": "An argument of the media run inside a conditional whose if is worlds_root. The brace tokens it may contain are {evidence_manifest}, {media_dir}, {result_dir}, {world}, {identity}, and {worlds_root}. It may not contain {result} or {specs_root}. NUL is rejected. A newline is allowed."
     },
     "no_result": {
       "description": "scenario rejects {result} in a top-level argument and inside then. {result} is the integrity and advisory result file.",
@@ -343,6 +390,17 @@
         }
       }
     },
+    "no_catalog_roots": {
+      "description": "integrity and advisory reject the {specs_root} and {worlds_root} conditionals in arguments, even one whose then names neither. The two catalog inputs are scenario-only.",
+      "items": {
+        "not": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["if"],
+          "properties": {"if": {"enum": ["specs_root", "worlds_root"]}, "then": {}}
+        }
+      }
+    },
     "no_thresholds": {
       "description": "integrity and advisory reject {thresholds} in a top-level argument and inside then.",
       "items": {
@@ -366,10 +424,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["if", "then"],
-      "description": "Included only when the named input is present. then is a non-empty list of argument strings. Conditionals do not nest. {media_dir} may appear in then only when if is media_dir.",
+      "description": "Included only when the named input is present. then is a non-empty list of argument strings. Conditionals do not nest. {media_dir} may appear in then only when if is media_dir. {specs_root} may appear in then only when if is specs_root, and {worlds_root} only when if is worlds_root. Those two conditionals are scenario-only: integrity and advisory reject them.",
       "properties": {
         "if": {
-          "enum": ["evidence_manifest", "media_dir", "result"],
+          "enum": ["evidence_manifest", "media_dir", "result", "specs_root", "worlds_root"],
           "description": "Placeholder name without braces."
         },
         "then": {
@@ -408,6 +466,68 @@
           "then": {
             "properties": {
               "then": {"items": {"$ref": "#/$defs/argument_without_media_dir"}}
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {"if": {"const": "specs_root"}},
+            "required": ["if"]
+          },
+          "then": {
+            "properties": {
+              "then": {"items": {"$ref": "#/$defs/specs_argument"}}
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {"if": {"const": "worlds_root"}},
+            "required": ["if"]
+          },
+          "then": {
+            "properties": {
+              "then": {"items": {"$ref": "#/$defs/worlds_argument"}}
+            }
+          }
+        }
+      ]
+    },
+    "media_conditional": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["if", "then"],
+      "description": "The only conditional the media run uses. It includes then only when the named catalog input is present. if is specs_root or worlds_root, without braces. then is a non-empty list of argument strings. {specs_root} may appear in then only when if is specs_root, and {worlds_root} only when if is worlds_root. Conditionals do not nest.",
+      "properties": {
+        "if": {
+          "enum": ["specs_root", "worlds_root"],
+          "description": "Placeholder name without braces."
+        },
+        "then": {
+          "type": "array",
+          "minItems": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {"if": {"const": "specs_root"}},
+            "required": ["if"]
+          },
+          "then": {
+            "properties": {
+              "then": {"items": {"$ref": "#/$defs/media_specs_argument"}}
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {"if": {"const": "worlds_root"}},
+            "required": ["if"]
+          },
+          "then": {
+            "properties": {
+              "then": {"items": {"$ref": "#/$defs/media_worlds_argument"}}
             }
           }
         }

@@ -64,7 +64,7 @@ PLACERS = {
 }
 SUPPORTED_MAJORS = {1}
 # The contract tag must still peel to this commit. A moved tag is refused.
-_PINNED_CONTRACT = ("v1.12.1", "e9ca4f864977fae90e88fbc345adb89a81466d00")
+_PINNED_CONTRACT = ("v1.13.0", "109f25cbe83ad0f01f6f773737c10e7fb5092dec")
 PHASES = ("trial", "media", "both")
 
 

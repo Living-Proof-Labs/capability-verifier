@@ -146,8 +146,8 @@ def _no_branch(command, **kwargs):
 
 
 def _resolve(repository, tag):
-    if (repository, tag) == ("Living-Proof-Labs/livingproof-evaluator", "v1.12.1"):
-        return "e9ca4f864977fae90e88fbc345adb89a81466d00"
+    if (repository, tag) == ("Living-Proof-Labs/livingproof-evaluator", "v1.13.0"):
+        return "109f25cbe83ad0f01f6f773737c10e7fb5092dec"
     return COMMIT
 
 
@@ -226,9 +226,9 @@ def test_a_tag_without_a_same_name_branch_resolves_and_a_commit_is_used_as_is():
 
 def test_the_contract_tag_resolves_to_the_released_commit():
     pin = parse_lines(CONTRACT)[0]
-    assert pin.ref == "v1.12.1"
+    assert pin.ref == "v1.13.0"
     assert pin.repository == "Living-Proof-Labs/livingproof-evaluator"
-    assert resolve_tag(pin.repository, pin.ref) == "e9ca4f864977fae90e88fbc345adb89a81466d00"
+    assert resolve_tag(pin.repository, pin.ref) == "109f25cbe83ad0f01f6f773737c10e7fb5092dec"
 
 
 def test_the_loader_reads_the_format_from_the_schema():
@@ -863,11 +863,11 @@ def test_media_is_passed_only_when_media_json_is_present(tmp_path):
 
 def test_a_moved_contract_tag_is_refused():
     def resolve(repository, tag):
-        if (repository, tag) == ("Living-Proof-Labs/livingproof-evaluator", "v1.12.1"):
+        if (repository, tag) == ("Living-Proof-Labs/livingproof-evaluator", "v1.13.0"):
             return "b" * 40
         return COMMIT
 
-    with pytest.raises(Refusal, match="e9ca4f864977fae90e88fbc345adb89a81466d00"):
+    with pytest.raises(Refusal, match="109f25cbe83ad0f01f6f773737c10e7fb5092dec"):
         prepare(
             LINE + "\n",
             fetch=lambda url: _schema_fetch(url),
@@ -1029,7 +1029,7 @@ def _conclusions(bundle):
 
 
 def test_battery_thermal_fixture_matches_the_contract_example():
-    commit = "e9ca4f864977fae90e88fbc345adb89a81466d00"
+    commit = "109f25cbe83ad0f01f6f773737c10e7fb5092dec"
     files = {
         "result.json": (
             RESULT_SHA256,
