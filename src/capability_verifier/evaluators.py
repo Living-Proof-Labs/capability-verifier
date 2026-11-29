@@ -890,15 +890,20 @@ def _names_world_token(arguments) -> bool:
 
 
 def _descriptor_sees_the_world(descriptor: dict, phase: str) -> bool:
-    """True when the arguments this phase will expand can name the world."""
-    blocks = []
+    """True when the arguments of the phase that grades the trial can name the world.
+
+    ``trial`` and the CLI default ``both`` look only at the trial arguments.
+    A media ``{world}`` token does not let a trial run. ``media`` looks at the
+    media arguments.
+    """
     if phase in {"trial", "both"}:
-        blocks.append(descriptor.get("arguments"))
-    if phase in {"media", "both"}:
+        return _names_world_token(descriptor.get("arguments"))
+    if phase == "media":
         media = descriptor.get("media")
         if isinstance(media, dict):
-            blocks.append(media.get("arguments"))
-    return any(_names_world_token(block) for block in blocks)
+            return _names_world_token(media.get("arguments"))
+        return False
+    return False
 
 
 def _media_ready(descriptor: dict, media_dir: Path | None, world: Path | None) -> bool:

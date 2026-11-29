@@ -2,8 +2,8 @@
 """Vera's recheck of PR 306 (cv#292 step two).
 
 Passing tests keep the review's Low fixes and the lock-pin docs in place, and
-pin that verify-time grades need no Scenario package. The remaining strict
-marker is the both-phase world check.
+pin that verify-time grades need no Scenario package and that ``--phase both``
+refuses a trial when only media names the world.
 """
 
 from __future__ import annotations
@@ -71,11 +71,6 @@ def test_trial_phase_refusal_names_scenario_1_9_0(tmp_path):
         _run_corner(tmp_path, [], "trial")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="PR 306 recheck Medium: with --phase both (the CLI default) a media {world} "
-    "lets a v1.6.0 trial run on walk-corner and grade it as walk-hallway",
-)
 def test_both_phases_refuse_when_only_media_names_the_world(tmp_path):
     calls: list = []
     try:
