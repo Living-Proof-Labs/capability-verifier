@@ -153,7 +153,7 @@ package = importlib.import_module("capability_verifier")
 loaded = ["capability_verifier"]
 # plugin.py is the livingproof entry point; Click comes with livingproof and
 # is not a runtime dependency of a wheel-only install.
-skip = {"capability_verifier.plugin"}
+skip = {{"capability_verifier.plugin"}}
 for module in pkgutil.walk_packages(package.__path__, package.__name__ + "."):
     if module.name in skip:
         loaded.append(module.name + " (skipped; livingproof entry point)")
