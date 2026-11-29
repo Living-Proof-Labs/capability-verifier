@@ -186,7 +186,8 @@ print("loaded", {REFUSAL_SCHEMA!r})
 
 
 def run_verify(python: Path, manifest: Path, out: Path) -> None:
-    out.mkdir(parents=True, exist_ok=True)
+    # verify_hallway.py refuses an out path that already exists.
+    out.parent.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
     env["PYTHONNOUSERSITE"] = "1"
