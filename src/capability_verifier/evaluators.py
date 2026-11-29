@@ -862,6 +862,45 @@ def _needs_world_file(arguments) -> bool:
     return False
 
 
+def _argument_texts(arguments) -> list[str]:
+    found = []
+    for item in arguments or []:
+        if isinstance(item, str):
+            found.append(item)
+            continue
+        if not isinstance(item, dict):
+            continue
+        condition = item.get("if")
+        if isinstance(condition, str):
+            found.append(condition)
+        for key in ("then", "else"):
+            for text in item.get(key) or []:
+                if isinstance(text, str):
+                    found.append(text)
+    return found
+
+
+def _names_world_token(arguments) -> bool:
+    """True when arguments name {worlds_root} or {world}, including conditionals."""
+    token = re.compile(r"\{worlds_root\}|\{world\}")
+    for text in _argument_texts(arguments):
+        if token.search(text) or text in {"worlds_root", "world"}:
+            return True
+    return False
+
+
+def _descriptor_sees_the_world(descriptor: dict, phase: str) -> bool:
+    """True when the arguments this phase will expand can name the world."""
+    blocks = []
+    if phase in {"trial", "both"}:
+        blocks.append(descriptor.get("arguments"))
+    if phase in {"media", "both"}:
+        media = descriptor.get("media")
+        if isinstance(media, dict):
+            blocks.append(media.get("arguments"))
+    return any(_names_world_token(block) for block in blocks)
+
+
 def _media_ready(descriptor: dict, media_dir: Path | None, world: Path | None) -> bool:
     media = descriptor.get("media")
     if not isinstance(media, dict):
@@ -897,6 +936,11 @@ def _execute_scenario(
         raise Refusal(f"scenario phase {phase!r} is not trial, media, or both")
     manifest = load_object(evidence.read_text(encoding="utf-8"))
     descriptor = prepared.document
+    if _uses_world(manifest) and not _descriptor_sees_the_world(descriptor, phase):
+        raise Refusal(
+            "world-graded evidence needs a Scenario descriptor that names "
+            "{worlds_root} or {world}; livingproof-evaluator-scenario >= v1.9.0"
+        )
     _refuse_result_token(descriptor.get("arguments"))
     media = descriptor.get("media")
     if isinstance(media, dict):

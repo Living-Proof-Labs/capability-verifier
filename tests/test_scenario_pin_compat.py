@@ -245,11 +245,6 @@ def _run_corner(manifest: Path, tmp_path: Path, calls: list):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="PR 306 High: a world-graded run goes to a descriptor with no world or "
-    "worlds_root argument (G1/VRA pin v1.6.0) and is graded as walk-hallway",
-)
 def test_a_world_graded_run_is_not_given_to_a_descriptor_that_cannot_see_the_world(tmp_path):
     calls: list = []
     try:
