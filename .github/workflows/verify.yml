@@ -336,7 +336,7 @@ jobs:
               raise SystemExit(f"engine digest {record['digest']!r} is not the pinned {record['locked_digest']}: {record.get('unavailable')}")
           PY
   release:
-    needs: [verify, report, report-results, documentation, devcontainer, verifier-image-record, real-report-arm64]
+    needs: [verify, report, report-results, documentation, devcontainer, verifier-image-record, real-report-arm64, scenario-e2e-check]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
@@ -766,13 +766,91 @@ jobs:
         env:
           PREVIEW_URL: ${{ steps.preview.outputs.artifact-url }}
         run: echo "[Manual preview and individual test evidence]($PREVIEW_URL) — 14-day retention. Extract all files and serve docs/html over loopback HTTP; see docs/documentation.md." >> "$GITHUB_STEP_SUMMARY"
+  scenario-e2e-plan:
+    # Cases and declaration lines for scenario-e2e, read from .github/scenario-e2e/.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      cases: ${{ steps.plan.outputs.cases }}
+      evaluators: ${{ steps.plan.outputs.evaluators }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github
+      - id: plan
+        run: python3 .github/scripts/check_scenario_e2e.py --plan .github/scenario-e2e >> "$GITHUB_OUTPUT"
+  scenario-e2e:
+    # scenario.yml end to end at this commit (#307), before a release: the copy in this
+    # checkout, not a released tag, with the declaration lines consumers use today. One
+    # walk-hallway run, one walk-corner run and a robot whose manifest does not declare
+    # the scenario, each from a caller lock in .github/scenario-e2e/ (see cases.json).
+    # The locked verifier, its image and the reporter are released refs; the declared
+    # Scenario route and loader come from this commit (scenario.yml's workflow-src).
+    # scenario-e2e-check compares the cards with .github/scenario-e2e/expected.json.
+    needs: scenario-e2e-plan
+    permissions:
+      contents: read
+      pull-requests: write # scenario.yml's comment job declares it; comment: false never writes.
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.scenario-e2e-plan.outputs.cases) }}
+    uses: ./.github/workflows/scenario.yml
+    with:
+      repository: ${{ matrix.repository }}
+      ref: ${{ matrix.ref }}
+      configurations: ${{ matrix.configurations }}
+      verification-lock: ${{ matrix.verification_lock }}
+      verifier-commit: ${{ matrix.verifier_commit }}
+      verifier-image: ${{ matrix.verifier_image }}
+      reporter-image: ${{ matrix.reporter_image }}
+      artifact-prefix: ${{ matrix.artifact_prefix }}
+      check: false
+      comment: false
+      media: true
+      evaluators: ${{ needs.scenario-e2e-plan.outputs.evaluators }}
+  scenario-e2e-check:
+    # Fails on a failed scenario.yml job or on any card that is not expected.json's.
+    needs: scenario-e2e
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: scenario-e2e-*-evaluator-results-*
+          path: artifacts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: scenario-e2e-*-capability-report-*
+          path: artifacts
+      - name: Compare the Scenario cards with expected.json
+        env:
+          SCENARIO_E2E_RESULT: ${{ needs.scenario-e2e.result }}
+        run: |
+          mkdir -p artifacts
+          python3 .github/scripts/check_scenario_e2e.py \
+            --expected .github/scenario-e2e/expected.json \
+            --artifacts artifacts \
+            --result "$SCENARIO_E2E_RESULT"
   verification-gate:
     name: Repository verification gate
     # Always runs, so a failed or cancelled job still reports this required check.
     # Only the skips listed per event in ALLOWED_SKIPS pass; every other job must succeed.
     # Adding a verification job to this workflow requires adding it to `needs` here.
     if: always()
-    needs: [devcontainer, verify, real-report-arm64, report, report-results, verifier-image-record, documentation, hallway-image-pr]
+    needs: [devcontainer, verify, real-report-arm64, report, report-results, verifier-image-record, documentation, hallway-image-pr, scenario-e2e-plan, scenario-e2e, scenario-e2e-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: {}
