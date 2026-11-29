@@ -173,7 +173,7 @@ for relative in expected:
 
 from capability_verifier import refusal
 
-refusal.schema()
+refusal.document_schema()
 print("loaded", {REFUSAL_SCHEMA!r})
 """
     env = os.environ.copy()

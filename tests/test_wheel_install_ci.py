@@ -47,7 +47,7 @@ def test_the_wheel_install_script_installs_a_clean_runtime_only_venv():
     assert '"uv"' in text
     assert "dev group" in text or "dependency-groups" in text or "no dev group" in text
     assert "walk_packages" in text
-    assert "refusal.schema" in text
+    assert "refusal.document_schema" in text
     assert "tools/verify_hallway.py" in text or "verify_hallway.py" in text
     assert "evidence-2.0.0" in text
     assert "corner" in text and "g1-stock" in text
