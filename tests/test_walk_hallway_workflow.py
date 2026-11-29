@@ -467,6 +467,7 @@ def test_scenario_evaluator_is_a_parallel_job_and_the_report_collects_by_pattern
 
 # The verify job's catalog step. fetch_hallway_specs.py --from reads the evidence
 # lock's declared specs commit and world digest. No other command.
+_UNSUPPORTED_MEDIA_GATE = "steps.unsupported.outputs.unsupported != 'true'"
 _HALLWAY_CATALOG_STEP = {
     "name": "Scenario catalog from the declared lock",
     "run": "uv run --no-sync python tools/fetch_hallway_specs.py --from evidence/manifest.json",
@@ -522,7 +523,10 @@ def test_every_job_that_reads_hallway_specs_fetches_them_first():
             fetching = [i for i, run in enumerate(runs) if "fetch_hallway_specs.py" in run]
             assert fetching, f"{where} reads the hallway catalog and does not fetch it"
             assert min(fetching) < min(reading), f"{where} fetches the catalog after reading it"
-            assert steps[min(fetching)] == _HALLWAY_CATALOG_STEP, where
+            fetch = dict(steps[min(fetching)])
+            if fetch.get("if") == _UNSUPPORTED_MEDIA_GATE and job_id == "scenario-media":
+                del fetch["if"]  # #307: an unsupported run fetches no catalog
+            assert fetch == _HALLWAY_CATALOG_STEP, where
             assert "permissions" not in job, where
             checkout = next(
                 step
