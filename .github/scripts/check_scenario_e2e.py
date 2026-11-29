@@ -10,7 +10,9 @@ and every expected artifact holds exactly the expected card:
   verdicts, in order;
 * a ``.txt`` note is its text;
 * any other file is ``"file"`` (present, content not compared);
-* an artifact given as ``"present"`` must exist and hold at least one file.
+* an artifact given as ``"present"`` must exist and hold at least one file;
+* a downloaded artifact that expected.json does not list is a problem, so a Scenario
+  job that starts writing results (or stops) changes expected.json in the same change.
 
 A file that is expected and missing, or present and not expected, is a problem too, so a
 run that grades an unsupported robot, or stops grading a supported one, fails. Stdlib only.
@@ -70,7 +72,17 @@ def problems(expected: dict, artifacts: Path, result: str) -> list[str]:
         found.append(f"scenario-e2e job result is {result!r}, not 'success'")
     if expected.get("format") != FORMAT:
         found.append(f"expected file format is {expected.get('format')!r}, not {FORMAT!r}")
-    for case, wanted in sorted((expected.get("cases") or {}).items()):
+    cases = expected.get("cases") or {}
+    for directory in sorted(artifacts.glob(PREFIX + "*")):
+        owners = [c for c in cases if directory.name.startswith(f"{PREFIX}{c}-")]
+        if not owners:
+            found.append(f"artifact {directory.name} belongs to no expected case")
+            continue
+        case = max(owners, key=len)
+        artifact = directory.name.removeprefix(f"{PREFIX}{case}-")
+        if artifact not in cases[case]:
+            found.append(f"{case}: artifact {directory.name} is unexpected")
+    for case, wanted in sorted(cases.items()):
         for artifact, files in sorted(wanted.items()):
             name = f"{PREFIX}{case}-{artifact}"
             directory = artifacts / name
