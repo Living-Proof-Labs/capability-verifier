@@ -93,6 +93,7 @@ def test_modules_read_data_files_next_to_themselves():
 
 @pytest.mark.xfail(
     strict=True,
+    raises=AssertionError,
     reason="PR 306 recheck High: the wheel (and `uv pip install .` in the hallway "
     "image) omits scenario_recorded_parameters.json, so importing grades fails",
 )
