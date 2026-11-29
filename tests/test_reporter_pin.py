@@ -154,3 +154,81 @@ def test_a_non_integrity_facts_row_renders_in_a_report_built_from_a_verifier_bun
     assert "&lt;img src=x onerror=1&gt;" in escaped
     assert "<b>" not in escaped
     assert "<img" not in escaped
+
+
+def test_facts_rows_survive_the_cli_validate_json_and_html_round_trip(tmp_path):
+    """The CLI path (validate, render to JSON, render that JSON to HTML) keeps the rows."""
+    from click.testing import CliRunner
+    from livingproof_capability_report.cli import report
+
+    dest = tmp_path / "bundle"
+    shutil.copytree(BUNDLE, dest)
+    manifest = dest / "manifest.json"
+    bundle = json.loads(manifest.read_text(encoding="utf-8"))
+    bundle["assessment"]["advisory_results"] = {
+        "example-observation": {
+            "format": "livingproof-evaluator-result/1.3.0",
+            "evaluator": {
+                "id": "example-observation",
+                "version": "0.1.0",
+                "kind": "advisory",
+                "execution": "deterministic",
+                "display_name": "Example observation",
+                "publisher": "Example Publisher",
+            },
+            "inputs": [
+                {
+                    "role": "evidence-manifest",
+                    "uri": "evidence/manifest.json",
+                    "sha256": "b324aa783208399983b969f28924729519e55fc929525a06619cc015a3753261",
+                }
+            ],
+            "timestamps": {
+                "started_at": "2026-11-20T15:00:00Z",
+                "completed_at": "2026-11-20T15:00:01Z",
+            },
+            "descriptor": {
+                "title": "Example observation",
+                "purpose": "Reports measured values as facts rows. It does not grade the robot.",
+                "version": "0.1.0",
+                "tier": "observation",
+                "facts": [
+                    {
+                        "state": "passed",
+                        "label": "<script>alert(1)</script> label",
+                        "detail": 'x < y & "q"',
+                    },
+                    {
+                        "state": "setting",
+                        "label": "Window used",
+                        "detail": "0.20 s",
+                        "default": True,
+                    },
+                ],
+            },
+            "advisory": {
+                "summary": "Measured observations only.",
+                "details": "A fixture evaluator for the CLI round trip.",
+            },
+        }
+    }
+    manifest.write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
+    runner = CliRunner()
+    validated = runner.invoke(report, ["validate", str(manifest)])
+    assert validated.exit_code == 0, validated.output
+    as_json = tmp_path / "report.json"
+    rendered = runner.invoke(
+        report, ["render", str(manifest), "--format", "json", "-o", str(as_json)]
+    )
+    assert rendered.exit_code == 0, rendered.output
+    stored = json.loads(as_json.read_text(encoding="utf-8"))
+    assert "<script>alert(1)</script> label" in json.dumps(stored, ensure_ascii=False)
+    as_html = tmp_path / "report.html"
+    rendered = runner.invoke(report, ["render", str(as_json), "-o", str(as_html)])
+    assert rendered.exit_code == 0, rendered.output
+    page = as_html.read_text(encoding="utf-8")
+    assert "id='evaluator-example-observation'" in page
+    assert "&lt;script&gt;alert(1)&lt;/script&gt; label" in page
+    assert "x &lt; y &amp; &quot;q&quot;" in page
+    assert "<script>alert(1)" not in page
+    assert "<span class='eval-check-pill'>Default</span>" in page
