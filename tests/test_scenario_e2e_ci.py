@@ -232,6 +232,17 @@ def test_checker_fails_on_a_missing_artifact_or_report(artifacts):
     assert any("capability-report-stock" in p for p in found), found
 
 
+def test_checker_fails_on_an_unexpected_artifact(artifacts):
+    extra = artifacts / "scenario-e2e-none-evaluator-results-livingproof-scenario-media-stock"
+    extra.mkdir()
+    (extra / "NO-MEDIA-RESULTS.txt").write_text("no world document\n", encoding="utf-8")
+    stray = artifacts / "scenario-e2e-other-capability-report-stock"
+    stray.mkdir()
+    found = _checker().problems(EXPECTED_SMALL, artifacts, "success")
+    assert any("scenario-media-stock is unexpected" in p for p in found), found
+    assert any("belongs to no expected case" in p for p in found), found
+
+
 def test_plan_refuses_a_missing_lock_or_no_scenario_line(tmp_path):
     (tmp_path / "cases.json").write_text(
         json.dumps(
