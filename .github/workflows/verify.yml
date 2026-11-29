@@ -55,6 +55,13 @@ jobs:
         id: identity
         run: echo "version=$(git describe --tags --always --long)" >> "$GITHUB_OUTPUT"
       - run: task verify
+      # The network checks skip in task verify. Here they run with LIVINGPROOF_NETWORK=1,
+      # and a skip or an empty run fails the step (#303). The read-only token avoids the
+      # anonymous GitHub API limit.
+      - name: Network tests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: task test:network
       - run: task matrix
         if: ${{ !cancelled() }}
       - name: Verify matrix with released reporter 1.6.0

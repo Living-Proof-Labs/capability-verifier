@@ -21,6 +21,10 @@ tasks:
   test:
     cmds:
       - uv run --locked --no-sync pytest -v --junitxml=artifacts/results.xml
+  test:network:
+    desc: Every LIVINGPROOF_NETWORK test with the network on; a skip fails (#303)
+    cmds:
+      - uv run --locked --no-sync python tools/network_tests.py
   test:real-report:
     desc: The report-placement tests that render the real corner-left bundle (run natively on arm64 too)
     cmds:
