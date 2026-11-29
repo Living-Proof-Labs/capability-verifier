@@ -20,7 +20,8 @@ import yaml
 ROOT = Path(__file__).parents[1]
 VERIFY = ROOT / ".github/workflows/verify.yml"
 CHECKER = ROOT / ".github/scripts/check_scenario_e2e.py"
-EXPECTED = ROOT / ".github/scenario-e2e/expected.json"
+E2E = ROOT / ".github/scenario-e2e"
+EXPECTED = E2E / "expected.json"
 SCENARIO_LINE = re.compile(
     r"^Living-Proof-Labs/livingproof-evaluator-scenario@v\d+\.\d+\.\d+/livingproof-evaluator\.json$"
 )
@@ -31,7 +32,7 @@ def _jobs():
 
 
 def _cases():
-    return _jobs()["scenario-e2e"]["strategy"]["matrix"]["include"]
+    return json.loads((E2E / "cases.json").read_text(encoding="utf-8"))["cases"]
 
 
 def _checker():
@@ -42,8 +43,16 @@ def _checker():
 
 
 def test_verify_calls_this_commits_scenario_workflow():
-    job = _jobs()["scenario-e2e"]
+    jobs = _jobs()
+    job = jobs["scenario-e2e"]
     assert job["uses"] == "./.github/workflows/scenario.yml"
+    assert job["needs"] == "scenario-e2e-plan"
+    assert job["strategy"]["matrix"]["include"] == (
+        "${{ fromJSON(needs.scenario-e2e-plan.outputs.cases) }}"
+    )
+    assert job["with"]["evaluators"] == "${{ needs.scenario-e2e-plan.outputs.evaluators }}"
+    run = jobs["scenario-e2e-plan"]["steps"][-1]["run"]
+    assert "check_scenario_e2e.py --plan .github/scenario-e2e" in run
     assert job["strategy"]["fail-fast"] is False
     assert job["permissions"] == {"contents": "read", "pull-requests": "write"}
     w = job["with"]
@@ -54,12 +63,15 @@ def test_verify_calls_this_commits_scenario_workflow():
         assert w[key] == "${{ matrix." + key.replace("-", "_") + " }}", key
 
 
-def test_every_case_declares_a_scenario_line():
-    lines = [
-        line.strip()
-        for line in _jobs()["scenario-e2e"]["with"]["evaluators"].splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    ]
+def test_every_case_declares_a_scenario_line(monkeypatch):
+    monkeypatch.chdir(ROOT)
+    output = _checker().plan(E2E, ROOT)
+    cases = output.splitlines()[0]
+    assert cases.startswith("cases=")
+    assert json.loads(cases.removeprefix("cases=")) == _cases()
+    body = output.split("evaluators<<", 1)[1].splitlines()
+    delimiter, lines = body[0], body[1:-1]
+    assert body[-1] == delimiter
     assert any(SCENARIO_LINE.match(line) for line in lines), lines
 
 
@@ -119,9 +131,10 @@ def test_the_check_job_gates_verify_and_the_release():
     assert "check_scenario_e2e.py" in text
     assert "needs.scenario-e2e.result" in text
     gate = jobs["verification-gate"]
-    assert {"scenario-e2e", "scenario-e2e-check"} <= set(gate["needs"])
+    e2e = {"scenario-e2e-plan", "scenario-e2e", "scenario-e2e-check"}
+    assert e2e <= set(gate["needs"])
     allowed = json.loads(gate["env"]["ALLOWED_SKIPS"])
-    assert not any({"scenario-e2e", "scenario-e2e-check"} & set(v) for v in allowed.values())
+    assert not any(e2e & set(v) for v in allowed.values())
     assert "scenario-e2e-check" in jobs["release"]["needs"]
 
 
@@ -217,6 +230,32 @@ def test_checker_fails_on_a_missing_artifact_or_report(artifacts):
     shutil.rmtree(artifacts / "scenario-e2e-hall-capability-report-stock")
     found = _checker().problems(EXPECTED_SMALL, artifacts, "success")
     assert any("capability-report-stock" in p for p in found), found
+
+
+def test_plan_refuses_a_missing_lock_or_no_scenario_line(tmp_path):
+    (tmp_path / "cases.json").write_text(
+        json.dumps(
+            {
+                "cases": [
+                    {
+                        "id": "x",
+                        "verification_lock": "x.lock.json",
+                        "artifact_prefix": "scenario-e2e-x-",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "evaluators.txt").write_text(
+        "Living-Proof-Labs/livingproof-evaluator-run@v1.12.0/livingproof-evaluator.json\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit, match="caller lock x.lock.json is missing"):
+        _checker().plan(tmp_path, tmp_path)
+    (tmp_path / "x.lock.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(SystemExit, match="no livingproof-evaluator-scenario line"):
+        _checker().plan(tmp_path, tmp_path)
 
 
 def test_checker_fails_on_a_renamed_step(artifacts):

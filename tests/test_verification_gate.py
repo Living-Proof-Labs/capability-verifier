@@ -19,6 +19,9 @@ GATE_NEEDS = [
     "verifier-image-record",
     "documentation",
     "hallway-image-pr",
+    "scenario-e2e-plan",
+    "scenario-e2e",
+    "scenario-e2e-check",
 ]
 # Jobs that deliberately sit outside the gate: they run only after a merge to main.
 OUTSIDE_GATE = [

@@ -1,0 +1,19 @@
+{
+  "format": "capability-verifier-scenario-e2e/0.1",
+  "cases": {
+    "g1-stock-walk-hallway": {
+      "evaluator-results-livingproof-scenario-stock": {},
+      "capability-report-stock": "present"
+    },
+    "g1-stock-walk-corner-left": {
+      "evaluator-results-livingproof-scenario-stock": {},
+      "capability-report-stock": "present"
+    },
+    "g1-unsupported-walk-corner-left": {
+      "evaluator-results-livingproof-scenario-stock": {
+        "livingproof-scenario/UNSUPPORTED.txt": "no trial: precondition scenario_supported unmet"
+      },
+      "capability-report-stock": "present"
+    }
+  }
+}
