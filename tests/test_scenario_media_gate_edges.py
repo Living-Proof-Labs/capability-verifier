@@ -88,16 +88,7 @@ def test_only_the_known_jobs_and_steps_gate_on_evaluator_commit():
         for where, condition in _conditions(yaml.safe_load(path.read_text())):
             if "evaluator-commit" in condition:
                 found[(path.name, where)] = " ".join(condition.split())
-    pin_only = "needs.plan.outputs.evaluator-commit != ''"
-    either = "needs.plan.outputs.evaluator-commit != '' || inputs.evaluators != ''"
-    pin = "Scenario evaluator package at the locked pin"
-    source = "Workflow source for the evaluator pin"
-    assert found == {
-        ("scenario.yml", f"job scenario-evaluator, step {pin}"): pin_only,
-        ("scenario.yml", f"job scenario-evaluator, step {source}"): either,
-        ("scenario.yml", f"job scenario-media, step {pin}"): pin_only,
-        ("scenario.yml", f"job scenario-media, step {source}"): either,
-    }
+    assert found == {}
 
 
 def test_route_skips_a_declaration_without_a_scenario_line(tmp_path, monkeypatch):

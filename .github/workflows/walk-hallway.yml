@@ -88,10 +88,9 @@ on:
           When a line declares a scenario evaluator and the evidence is
           walk-hallway, this workflow runs that line through
           python -m capability_verifier.evaluators and does not run the
-          hardcoded scenario tools. route prints declared, wrapper, or skip;
-          any other output fails those steps. A world-graded scenario keeps
-          those tools. A declaration with no Scenario line skips those jobs'
-          tools and writes no Scenario card. Other kinds are still run by the
+          hardcoded scenario tools. route prints declared or skip; any other output fails those steps.
+          A world-graded scenario also uses the declared loader. A declaration
+          with no Scenario line skips those jobs and writes no Scenario card. Other kinds are still run by the
           caller.
         type: string
         default: ''

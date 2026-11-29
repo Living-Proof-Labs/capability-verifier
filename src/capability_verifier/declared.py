@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from capability_verifier import hallway
+from capability_verifier import grades
 from capability_verifier.refusal import GRADE_NAME, REFUSAL_NAME, run
 from capability_verifier.scenario_parameters import checkout, scenario_identity, uses_world
 
@@ -49,6 +49,14 @@ def refuse(
     return run(_request(manifest, specs_root, worlds_root), out)
 
 
+def catalog_roots(specs_root: Path, worlds_root: Path) -> dict[str, str]:
+    """The catalog checkouts passed through to ``{specs_root}`` and ``{worlds_root}``."""
+    return {
+        "specs_root": str(Path(specs_root)),
+        "worlds_root": str(Path(worlds_root)),
+    }
+
+
 def assess(
     manifest_path: Path,
     out: Path,
@@ -74,7 +82,7 @@ def assess(
     if code != 0:
         return code
     with checkout(specs_root, worlds_root):
-        result = hallway.verify(manifest_path)
+        result = grades.verify(manifest_path)
     out.mkdir(parents=True, exist_ok=True)
     (out / GRADE_NAME).write_text(json.dumps(result, indent=2) + "\n")
     return 0
@@ -182,4 +190,4 @@ def _check_ids(path: Path) -> list[str]:
 
 
 # Re-export so tests and tools can share the output names with this module.
-__all__ = ["SUPPORTED_CHECK_IDS", "assess", "refuse"]
+__all__ = ["SUPPORTED_CHECK_IDS", "assess", "catalog_roots", "refuse"]

@@ -31,8 +31,8 @@
 # line through `python -m capability_verifier.evaluators` and do not run the
 # hardcoded tools. They pass the catalog fetched into this checkout as
 # --specs-root, because the loader package is the workflow-src checkout. route
-# prints `declared`, `wrapper`, or `skip`; any other output fails the step. A
-# world-graded scenario keeps those tools. A declaration with no Scenario
+# prints `declared` or `skip`; any other output fails the step. A
+# world-graded scenario also uses the declared loader. A declaration with no Scenario
 # line, or an empty input, skips both jobs and writes no Scenario card. Other
 # kinds are still run by the caller, not by this workflow.
 # Optional inputs verifier-commit, verifier-image, reporter-image and evaluator-commit
@@ -143,10 +143,9 @@ on:
           When a line declares a scenario evaluator and the evidence is
           walk-hallway, this workflow runs that line through
           python -m capability_verifier.evaluators and does not run the
-          hardcoded scenario tools. route prints declared, wrapper, or skip;
-          any other output fails those steps. A world-graded scenario keeps
-          those tools. A declaration with no Scenario line skips those jobs'
-          tools and writes no Scenario card. Other kinds are still run by the
+          hardcoded scenario tools. route prints declared or skip; any other output fails those steps.
+          A world-graded scenario also uses the declared loader. A declaration
+          with no Scenario line skips those jobs and writes no Scenario card. Other kinds are still run by the
           caller.
         type: string
         default: ''
@@ -794,8 +793,8 @@ jobs:
           if-no-files-found: error
   scenario-evaluator:
     # Parallel with verify. Writes only this evaluator's result files.
-    # An empty evaluators input writes no Scenario card; the lock pin alone
-    # is not a declaration (it is used only when route returns wrapper).
+    # An empty evaluators input writes no Scenario card. The lock pin is not
+    # a declaration and does not start this job.
     needs: [plan, evidence]
     if: ${{ !cancelled() && needs.evidence.result == 'success' && inputs.evaluators != '' }}
     runs-on: ubuntu-24.04
@@ -822,16 +821,8 @@ jobs:
           path: evidence
       - name: Scenario catalog from the declared lock
         run: uv run --no-sync python tools/fetch_hallway_specs.py --from evidence/manifest.json
-      - name: Scenario evaluator package at the locked pin
-        if: needs.plan.outputs.evaluator-commit != ''
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: ${{ needs.plan.outputs.evaluator-repository }}
-          ref: ${{ needs.plan.outputs.evaluator-commit }}
-          path: evaluator
-          persist-credentials: false
       - name: Workflow source for the evaluator pin
-        if: needs.plan.outputs.evaluator-commit != '' || inputs.evaluators != ''
+        if: inputs.evaluators != ''
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: ${{ job.workflow_repository }}
@@ -845,11 +836,11 @@ jobs:
           EVALUATOR_COMMIT: ${{ needs.plan.outputs.evaluator-commit }}
           EVALUATOR_TAG: ${{ needs.plan.outputs.evaluator-tag }}
         run: |
-          # A declared walk-hallway scenario evaluator is the loader. route prints
-          # declared, wrapper, or skip; any other output fails this step. A
-          # world-graded scenario is wrapper. No Scenario line is skip: no card.
-          # An invalid or comments-only evaluators file fails here, with route's
-          # refusal. An empty evaluators input never reaches this step.
+          # A declared scenario evaluator is the loader, including world-graded
+          # scenarios. route prints declared or skip; any other output fails this
+          # step. No Scenario line is skip: no card. An invalid or comments-only
+          # evaluators file fails here, with route's refusal. An empty evaluators
+          # input never reaches this step.
           mode=skip
           if [ -n "$EVALUATORS" ]; then
             if [ -d workflow-src/src ]; then
@@ -870,61 +861,17 @@ jobs:
               --kind scenario \
               --phase trial \
               --specs-root .specs-hallway \
+              --worlds-root .worlds \
               --evidence-manifest evidence/manifest.json \
               --out evaluator-results \
               --work "${RUNNER_TEMP:-/tmp}/scenario-evaluator-work"
-          elif [ "$mode" = wrapper ]; then
-            # wrapper-scenario-evaluator
-          # The tool is the one in the verifier checkout named by the selected lock.
-          # The package import is that lock's evaluator pin when it has one; a robot
-          # lock with no evaluators field keeps the package from that verifier checkout.
-          # evaluator/src is imported ahead of either environment's installed copy, and
-          # the checkout's own dependencies are installed before that import.
-          if [ -n "$EVALUATOR_COMMIT" ]; then
-            if [ -d workflow-src/src ]; then
-              pin_src=workflow-src/src
-            else
-              pin_src=src
-            fi
-            # actions/checkout fetched the locked commit shallow and tagless, which hatch-vcs
-            # builds as 0.1.dev1. --checkout fetches the locked tag into it once it is
-            # checked against the locked commit, so the build reads the release version.
-            release=$(PYTHONPATH="$pin_src" python3 -m capability_verifier.evaluator_pin \
-              --repository "$EVALUATOR_REPOSITORY" \
-              --tag "$EVALUATOR_TAG" \
-              --commit "$EVALUATOR_COMMIT" \
-              --verifier . \
-              --checkout evaluator)
-            uv sync --locked --directory evaluator
-            eval_site=$(evaluator/.venv/bin/python -c 'import site; print(next(p for p in site.getsitepackages() if p.endswith("site-packages")))')
-            export PYTHONPATH="evaluator/src:${eval_site}:src"
-            imported=$(uv run --no-sync python -c 'import livingproof_evaluator_scenario as package; print(package.__file__)')
-            case "$imported" in
-              */evaluator/src/livingproof_evaluator_scenario/*) ;;
-              *)
-                echo "livingproof_evaluator_scenario imported from ${imported}, not evaluator/src" >&2
-                exit 1
-                ;;
-            esac
-            # The version the evaluator writes into each result (importlib.metadata).
-            reported=$(uv run --no-sync python -c 'import importlib.metadata as m; print(m.version("livingproof-evaluator-scenario"))')
-            if [ "$reported" != "$release" ]; then
-              echo "livingproof-evaluator-scenario reports ${reported}, not the locked ${EVALUATOR_TAG}" >&2
-              exit 1
-            fi
-            uv run --no-sync python tools/run_scenario_evaluator.py \
-              evidence/manifest.json evaluator-results/livingproof-scenario
-          else
-            PYTHONPATH=src uv run --no-sync python tools/run_scenario_evaluator.py \
-              evidence/manifest.json evaluator-results/livingproof-scenario
-          fi
           elif [ "$mode" = skip ]; then
             # skip-scenario-evaluator
             mkdir -p evaluator-results
             printf '%s\n' 'no scenario evaluator declared' \
               > evaluator-results/NO-SCENARIO-RESULTS.txt
           else
-            printf 'unknown route mode: "%s" (expected declared, wrapper, or skip)\n' "$mode" >&2
+            printf 'unknown route mode: "%s" (expected declared or skip)\n' "$mode" >&2
             exit 1
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -980,16 +927,8 @@ jobs:
           path: media
       - name: Scenario catalog from the declared lock
         run: uv run --no-sync python tools/fetch_hallway_specs.py --from evidence/manifest.json
-      - name: Scenario evaluator package at the locked pin
-        if: needs.plan.outputs.evaluator-commit != ''
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: ${{ needs.plan.outputs.evaluator-repository }}
-          ref: ${{ needs.plan.outputs.evaluator-commit }}
-          path: evaluator
-          persist-credentials: false
       - name: Workflow source for the evaluator pin
-        if: needs.plan.outputs.evaluator-commit != '' || inputs.evaluators != ''
+        if: inputs.evaluators != ''
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: ${{ job.workflow_repository }}
@@ -1003,19 +942,11 @@ jobs:
           EVALUATOR_COMMIT: ${{ needs.plan.outputs.evaluator-commit }}
           EVALUATOR_TAG: ${{ needs.plan.outputs.evaluator-tag }}
         run: |
-          # A declared walk-hallway scenario evaluator is the loader. route prints
-          # declared, wrapper, or skip; any other output fails this step. The
-          # media process runs only when a world document is present. Walk-hallway
-          # has none, so this phase writes no media result. A world-graded
-          # scenario is wrapper and needs evaluator-commit; without the pin this
-          # step fails rather than skipping the job. A wrapper run with no world
-          # document and no pin writes a note and exits 0. A declaration with no
-          # Scenario line is skip and writes no media card. The world check exits
-          # 10 for a world document and 11 for none; any other outcome (an
-          # unreadable manifest, or python3 that cannot import the package)
-          # fails the job rather than writing the note. An invalid or
-          # comments-only evaluators file fails here, with route's refusal. An
-          # empty evaluators input never reaches this step.
+          # A declared scenario evaluator is the loader, including world-graded
+          # scenarios. route prints declared or skip; any other output fails this
+          # step. A declaration with no Scenario line is skip and writes no media
+          # card. An invalid or comments-only evaluators file fails here, with
+          # route's refusal. An empty evaluators input never reaches this step.
           mode=skip
           if [ -n "$EVALUATORS" ]; then
             if [ -d workflow-src/src ]; then
@@ -1037,103 +968,18 @@ jobs:
               --kind scenario \
               --phase media \
               --specs-root .specs-hallway \
+              --worlds-root .worlds \
               --evidence-manifest evidence/manifest.json \
               --media-dir media \
               --out evaluator-results \
               --work "${RUNNER_TEMP:-/tmp}/scenario-media-work"
-          elif [ "$mode" = wrapper ]; then
-            # wrapper-scenario-media
-            if [ -z "$EVALUATOR_COMMIT" ]; then
-              if [ -d workflow-src/src ]; then
-                world_src=workflow-src/src
-              else
-                world_src=src
-              fi
-              set +e
-              PYTHONPATH="$world_src" python3 -c "$(printf '%s\n' \
-                'import json, sys' \
-                'from pathlib import Path' \
-                'try:' \
-                '    from capability_verifier.scenario_parameters import uses_world' \
-                'except ImportError as exc:' \
-                '    print("could not import uses_world:", exc, file=sys.stderr)' \
-                '    raise SystemExit(2)' \
-                'try:' \
-                '    manifest = json.loads(Path("evidence/manifest.json").read_text(encoding="utf-8"))' \
-                'except Exception as exc:' \
-                '    print("could not read evidence/manifest.json:", exc, file=sys.stderr)' \
-                '    raise SystemExit(2)' \
-                'if not isinstance(manifest, dict):' \
-                '    print("evidence/manifest.json is not an object", file=sys.stderr)' \
-                '    raise SystemExit(2)' \
-                'try:' \
-                '    world = uses_world(manifest)' \
-                'except Exception as exc:' \
-                '    print("could not tell whether the evidence has a world document:", exc, file=sys.stderr)' \
-                '    raise SystemExit(2)' \
-                'raise SystemExit(10 if world else 11)')"
-              status=$?
-              set -e
-              case "$status" in
-                10)
-                  printf 'wrapper scenario-media needs evaluator-commit; a world-graded scenario cannot run without the lock pin\n' >&2
-                  exit 1
-                  ;;
-                11)
-                  mkdir -p evaluator-results/livingproof-scenario-media
-                  printf '%s\n' 'no world document, so no media run' \
-                    > evaluator-results/livingproof-scenario-media/NO-MEDIA-RESULTS.txt
-                  printf 'evaluator-results/livingproof-scenario-media/NO-MEDIA-RESULTS.txt: no world document, so no media run\n'
-                  exit 0
-                  ;;
-                *)
-                  printf 'could not tell whether the evidence has a world document (exit %s)\n' "$status" >&2
-                  exit 1
-                  ;;
-              esac
-            fi
-          mkdir -p media
-          if [ -d workflow-src/src ]; then
-            pin_src=workflow-src/src
-          else
-            pin_src=src
-          fi
-          # actions/checkout fetched the locked commit shallow and tagless, which hatch-vcs
-          # builds as 0.1.dev1. --checkout fetches the locked tag into it once it is
-          # checked against the locked commit, so the build reads the release version.
-          release=$(PYTHONPATH="$pin_src" python3 -m capability_verifier.evaluator_pin \
-            --repository "$EVALUATOR_REPOSITORY" \
-            --tag "$EVALUATOR_TAG" \
-            --commit "$EVALUATOR_COMMIT" \
-            --verifier . \
-            --checkout evaluator)
-          uv sync --locked --directory evaluator
-          eval_site=$(evaluator/.venv/bin/python -c 'import site; print(next(p for p in site.getsitepackages() if p.endswith("site-packages")))')
-          export PYTHONPATH="evaluator/src:${eval_site}:src"
-          imported=$(uv run --no-sync python -c 'import livingproof_evaluator_scenario as package; print(package.__file__)')
-          case "$imported" in
-            */evaluator/src/livingproof_evaluator_scenario/*) ;;
-            *)
-              echo "livingproof_evaluator_scenario imported from ${imported}, not evaluator/src" >&2
-              exit 1
-              ;;
-          esac
-          # The version the evaluator writes into each result (importlib.metadata).
-          reported=$(uv run --no-sync python -c 'import importlib.metadata as m; print(m.version("livingproof-evaluator-scenario"))')
-          if [ "$reported" != "$release" ]; then
-            echo "livingproof-evaluator-scenario reports ${reported}, not the locked ${EVALUATOR_TAG}" >&2
-            exit 1
-          fi
-          uv run --no-sync python tools/run_scenario_media.py \
-            evidence/manifest.json media evaluator-results/livingproof-scenario-media \
-            --identity "git+https://github.com/${EVALUATOR_REPOSITORY}@${EVALUATOR_COMMIT}"
           elif [ "$mode" = skip ]; then
             # skip-scenario-media
             mkdir -p evaluator-results
             printf '%s\n' 'no scenario evaluator declared' \
               > evaluator-results/NO-SCENARIO-RESULTS.txt
           else
-            printf 'unknown route mode: "%s" (expected declared, wrapper, or skip)\n' "$mode" >&2
+            printf 'unknown route mode: "%s" (expected declared or skip)\n' "$mode" >&2
             exit 1
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

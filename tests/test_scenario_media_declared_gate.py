@@ -73,18 +73,14 @@ def test_both_job_gates_accept_the_declared_path(evaluators, commit, should_run,
 
 
 def test_the_media_job_checkouts_use_the_same_gates_as_the_trial_job():
-    """An unconditional evaluator checkout would fail the declared path (empty ref)."""
-    pin = "Scenario evaluator package at the locked pin"
+    """The workflow-src checkout is only for a declared evaluators input."""
     source = "Workflow source for the evaluator pin"
-    for name in (pin, source):
-        assert _step("scenario-media", name).get("if") == _step("scenario-evaluator", name).get(
-            "if"
-        ), name
-    assert _step("scenario-media", pin)["if"] == "needs.plan.outputs.evaluator-commit != ''"
-    assert (
-        _step("scenario-media", source)["if"]
-        == "needs.plan.outputs.evaluator-commit != '' || inputs.evaluators != ''"
+    assert _step("scenario-media", source).get("if") == _step("scenario-evaluator", source).get(
+        "if"
     )
+    assert _step("scenario-media", source)["if"] == "inputs.evaluators != ''"
+    with pytest.raises(StopIteration):
+        _step("scenario-media", "Scenario evaluator package at the locked pin")
 
 
 def test_walk_hallway_forwards_both_inputs_and_has_no_own_media_gate():
@@ -104,8 +100,8 @@ def test_the_declared_media_branch_runs_without_evaluator_commit(tmp_path):
     assert "run_scenario_media.py" not in log
 
 
-def test_wrapper_media_without_evaluator_commit_fails_loudly(tmp_path):
-    """A world-graded scenario still needs the pin; skipping the job hid that."""
+def test_wrapper_media_mode_is_refused(tmp_path):
+    """World-graded scenarios use the declared loader; wrapper mode is refused."""
     script = _script("scenario-media", "Scenario evaluator on the recordings")
     done, log = _run_step(
         script,
@@ -116,5 +112,5 @@ def test_wrapper_media_without_evaluator_commit_fails_loudly(tmp_path):
     )
     text = (done.stderr or "") + (done.stdout or "")
     assert done.returncode != 0, text or log
-    assert "evaluator-commit" in text
+    assert "expected declared or skip" in text
     assert "run_scenario_media.py" not in log

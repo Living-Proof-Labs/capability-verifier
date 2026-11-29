@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from capability_verifier import bundle_hashes, declared, hallway
+from capability_verifier import bundle_hashes, declared, grades
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "sim-mujoco-115-trial-exception"
@@ -90,8 +90,8 @@ def test_trial_exception_fixture_matches_sim_mujoco_shape():
 
 def test_trial_exception_fixture_is_refused_without_writing_bundle(tmp_path, monkeypatch):
     manifest = _copy_fixture(tmp_path)
-    with pytest.raises(hallway.ManifestError) as caught:
-        hallway.verify(manifest)
+    with pytest.raises(grades.ManifestError) as caught:
+        grades.verify(manifest)
     message = str(caught.value)
     assert "trial 2" in message
     assert "trials.results[1]" in message
@@ -101,7 +101,7 @@ def test_trial_exception_fixture_is_refused_without_writing_bundle(tmp_path, mon
     monkeypatch.setenv("LIVINGPROOF_VERIFIER_VERSION", "1.15.2")
     monkeypatch.setenv("SOURCE_COMMIT", "0" * 40)
     out = tmp_path / "verified-export"
-    with pytest.raises(hallway.ManifestError, match="RuntimeError: controller step exploded"):
+    with pytest.raises(grades.ManifestError, match="RuntimeError: controller step exploded"):
         _export_tool().export(manifest, out, prototype=True, bundle_version="1.1.0")
     assert not out.exists()
     assert not list(tmp_path.glob(".verified-export.*"))
@@ -132,8 +132,8 @@ def test_first_trial_exception_early_stop_is_refused(tmp_path):
         ]
 
     manifest = _copy_fixture(tmp_path, break_first_trial)
-    with pytest.raises(hallway.ManifestError) as caught:
-        hallway.verify(manifest)
+    with pytest.raises(grades.ManifestError) as caught:
+        grades.verify(manifest)
     message = str(caught.value)
     assert "trial 1" in message
     assert "trials.results[0]" in message
@@ -173,8 +173,8 @@ def test_exception_error_formatting_handles_unusual_records(
         manifest["trials"]["results"][1]["exception"] = exc_value
 
     manifest = _copy_fixture(tmp_path, set_exception)
-    with pytest.raises(hallway.ManifestError) as caught:
-        hallway.verify(manifest)
+    with pytest.raises(grades.ManifestError) as caught:
+        grades.verify(manifest)
     message = str(caught.value)
     for part in expected_parts:
         assert part in message
@@ -208,7 +208,7 @@ def test_declared_assess_refuses_trial_exception_without_writing_outputs(tmp_pat
 
     manifest = _copy_fixture(tmp_path, add_declared_lock)
     out = tmp_path / "declared-out"
-    with pytest.raises(hallway.ManifestError, match="RuntimeError: controller step exploded"):
+    with pytest.raises(grades.ManifestError, match="RuntimeError: controller step exploded"):
         declared.assess(manifest, out, specs_root=specs_root, worlds_root=worlds_root)
     assert not out.exists()
 

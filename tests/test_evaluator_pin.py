@@ -111,10 +111,10 @@ def test_a_missing_pyproject_or_lock_is_a_problem(tmp_path):
     assert any("does not resolve" in item for item in problems), problems
 
 
-def test_this_verifier_tree_matches_its_evaluator_pin():
-    """The regexes must accept this repository's real pyproject.toml and uv.lock."""
+def test_this_verifier_tree_does_not_bundle_the_scenario_evaluator():
+    """Scenario is declared, not requested in this verifier's pyproject.toml."""
     problems = evaluator_pin.evaluator_pin_problems(REPO, TAG, COMMIT, ROOT, _ok)
-    assert problems == []
+    assert any("does not request" in item for item in problems), problems
 
 
 def test_cli_accepts_a_matching_pin(tmp_path, monkeypatch):

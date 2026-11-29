@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Walk-hallway policy, thresholds and bundle export.
+"""Walk-hallway policy, thresholds, aggregation and bundle export.
 
 The four step checks are ``livingproof_evaluator_scenario.checks``. ``EVALUATE``
 delegates to that package. This module still resolves thresholds, applies

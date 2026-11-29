@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from capability_verifier import evaluate, hallway
+from capability_verifier import evaluate, grades
 
 FIXTURES = Path(__file__).parent / "fixtures" / "hallway"
 EVIDENCE = FIXTURES / "evidence-2.0.0"
@@ -74,7 +74,7 @@ def test_fixture_matches_the_producer_trial_record():
 
 
 def test_evidence_2_0_0_grades_every_identical_trial(tmp_path):
-    result = hallway.verify(_copy(tmp_path))
+    result = grades.verify(_copy(tmp_path))
     assert [t["index"] for t in result["trials"]] == [1, 2, 3]
     assert [t["id"] for t in result["trials"]] == [
         "stock-seed-01",
@@ -84,11 +84,11 @@ def test_evidence_2_0_0_grades_every_identical_trial(tmp_path):
     assert "seed" not in result["trials"][0]
     # The stored lateral value is inside the limit and the trace is not, so each
     # trial is INSUFFICIENT_EVIDENCE. The repeats still agree with each other.
-    assert all(t["status"] == hallway.INSUFFICIENT for t in result["trials"])
+    assert all(t["status"] == grades.INSUFFICIENT for t in result["trials"])
     summary = result["summary"]
     count = _load()["trials"]["count"]
     statement = f"{count} of {count} repeats agree"
-    assert summary["grade"] == hallway.INSUFFICIENT
+    assert summary["grade"] == grades.INSUFFICIENT
     assert summary["rationale"] == statement
     assert summary["reproducibility"] == {
         "compared": True,
@@ -101,8 +101,8 @@ def test_evidence_2_0_0_grades_every_identical_trial(tmp_path):
     assert summary["k"] is None and summary["n"] is None
     assert summary["required_passes"] is None and summary["wilson95"] == [None, None]
     assert summary["aggregation"]["id"] == "repeated-outcome"
-    lines = hallway.summary_lines(result)
-    assert lines[0] == f"{statement}: {hallway.INSUFFICIENT}"
+    lines = grades.summary_lines(result)
+    assert lines[0] == f"{statement}: {grades.INSUFFICIENT}"
     assert [line for line in lines[1:]] == [
         (
             "  trial  1 INSUFFICIENT_EVIDENCE: "
@@ -134,7 +134,7 @@ def test_identical_repeats_are_one_bundle_outcome(tmp_path, monkeypatch):
     report = json.loads((tmp_path / "verified" / "verification.json").read_text())
     run = bundle["assessment"]["runs"][0]
     count = _load()["trials"]["count"]
-    assert run["grade"] == report["summary"]["grade"] == hallway.INSUFFICIENT
+    assert run["grade"] == report["summary"]["grade"] == grades.INSUFFICIENT
     assert run["reproducibility"] == report["summary"]["reproducibility"]
     assert run["reproducibility"]["statement"] == f"{count} of {count} repeats agree"
     assert len(run["result_ids"]) == count
@@ -163,10 +163,10 @@ def test_a_reproducibility_finding_is_not_a_robot_fail(tmp_path):
         "finding": FINDING,
     }
     (dest / "manifest.json").write_text(json.dumps(manifest) + "\n")
-    result = hallway.verify(dest / "manifest.json")
+    result = grades.verify(dest / "manifest.json")
     summary = result["summary"]
-    assert summary["grade"] != hallway.PASS
-    assert summary["grade"] == hallway.INSUFFICIENT
+    assert summary["grade"] != grades.PASS
+    assert summary["grade"] == grades.INSUFFICIENT
     assert summary["k"] is None and summary["n"] is None
     assert summary["required_passes"] is None and summary["wilson95"] == [None, None]
     assert summary["reproducibility"]["compared"] is True
@@ -179,7 +179,7 @@ def test_a_reproducibility_finding_is_not_a_robot_fail(tmp_path):
         trial["index"] for trial in manifest["trials"]["results"]
     ]
     assert summary["reproducibility"]["differing"][1]["sha256"] == digest
-    text = "\n".join(hallway.summary_lines(result))
+    text = "\n".join(grades.summary_lines(result))
     assert "Wilson" not in text and "/" not in text.splitlines()[0]
     assert any(line.startswith("test-system reproducibility:") for line in text.splitlines())
     assert result["findings"] == [FINDING]
@@ -201,21 +201,21 @@ def test_a_failed_trial_stays_failed_and_the_run_is_not_a_robot_fail(tmp_path):
         "finding": FINDING,
     }
     (dest / "manifest.json").write_text(json.dumps(manifest) + "\n")
-    result = hallway.verify(dest / "manifest.json")
-    assert result["summary"]["grade"] == hallway.INSUFFICIENT
-    assert result["summary"]["grade"] != hallway.FAIL
+    result = grades.verify(dest / "manifest.json")
+    assert result["summary"]["grade"] == grades.INSUFFICIENT
+    assert result["summary"]["grade"] != grades.FAIL
     assert result["summary"]["rationale"] == "repeats differ"
     assert result["summary"]["k"] is None and result["summary"]["wilson95"] == [None, None]
     assert result["summary"]["reproducibility"]["finding"]["kind"] == "test-system"
     assert result["findings"][0]["kind"] == "test-system"
     failed = result["trials"][1]
-    assert failed["index"] == 2 and failed["status"] == hallway.FAIL
+    assert failed["index"] == 2 and failed["status"] == grades.FAIL
     assert failed["failures"][0]["seed"] == 2
     assert "(trial 2)" in failed["assessments"][1]["rationale"]
     assert "reproducibility" not in failed["assessments"][1]["rationale"]
-    text = "\n".join(hallway.summary_lines(result))
+    text = "\n".join(grades.summary_lines(result))
     assert "not a robot FAIL.: FAIL" not in text
-    assert text.splitlines()[0] == f"repeats differ: {hallway.INSUFFICIENT}"
+    assert text.splitlines()[0] == f"repeats differ: {grades.INSUFFICIENT}"
     assert any(line.startswith("test-system reproducibility:") for line in text.splitlines())
 
 
@@ -223,12 +223,12 @@ def test_no_completed_trial_is_insufficient_evidence(tmp_path):
     path = _copy(tmp_path)
     for trial in path.parent.glob("trials/*.json"):
         trial.unlink()
-    result = hallway.verify(path)
+    result = grades.verify(path)
     count = _load()["trials"]["count"]
     statement = f"{count} of {count} repeats agree"
-    assert all(t["status"] == hallway.INSUFFICIENT for t in result["trials"])
-    assert result["summary"]["grade"] == hallway.INSUFFICIENT
-    assert result["summary"]["grade"] != hallway.FAIL
+    assert all(t["status"] == grades.INSUFFICIENT for t in result["trials"])
+    assert result["summary"]["grade"] == grades.INSUFFICIENT
+    assert result["summary"]["grade"] != grades.FAIL
     # Every recorded result is the same status, so the compared-repeat rule
     # labels the run as that one outcome, not a k-of-N missing-measurement rate.
     assert result["summary"]["rationale"] == statement
@@ -244,18 +244,18 @@ def test_a_missing_repeat_of_an_inconsistent_trace_still_agrees(tmp_path):
     """
     path = _copy(tmp_path)
     (path.parent / "trials" / "trial-02.json").unlink()
-    result = hallway.verify(path)
+    result = grades.verify(path)
     summary = result["summary"]
     count = _load()["trials"]["count"]
     statement = f"{count} of {count} repeats agree"
-    assert [t["status"] for t in result["trials"]] == [hallway.INSUFFICIENT] * count
-    assert summary["grade"] == hallway.INSUFFICIENT
-    assert summary["grade"] != hallway.PASS
+    assert [t["status"] for t in result["trials"]] == [grades.INSUFFICIENT] * count
+    assert summary["grade"] == grades.INSUFFICIENT
+    assert summary["grade"] != grades.PASS
     assert summary["k"] is None and summary["n"] is None
     assert summary["wilson95"] == [None, None]
     assert summary["rationale"] == statement
     assert summary["reproducibility"]["agreeing"] == count
-    lines = hallway.summary_lines(result)
+    lines = grades.summary_lines(result)
     assert "Wilson" not in lines[0] and "/" not in lines[0]
     assert lines[0].startswith(statement)
 
@@ -287,18 +287,18 @@ def test_evidence_2_0_0_exports_the_finding_without_changing_the_grade(tmp_path,
     )
     report = json.loads((tmp_path / "verified" / "verification.json").read_text())
     bundle = json.loads((tmp_path / "verified" / "bundle" / "manifest.json").read_text())
-    assert report["summary"]["grade"] == hallway.INSUFFICIENT
+    assert report["summary"]["grade"] == grades.INSUFFICIENT
     assert report["summary"]["k"] is None and report["summary"]["wilson95"] == [None, None]
     assert report["findings"] == [FINDING]
     assert bundle["results"][0]["provenance"]["findings"] == [FINDING]
     assert bundle["results"][0]["provenance"]["reproducibility"]["identical"] is False
     assert bundle["results"][0]["original_result"] == {
-        "status": hallway.INSUFFICIENT,
+        "status": grades.INSUFFICIENT,
         "index": 1,
         "seed": 1,
     }
     run = bundle["assessment"]["runs"][0]
-    assert run["grade"] == hallway.INSUFFICIENT
+    assert run["grade"] == grades.INSUFFICIENT
     assert run["k"] is None and run["n"] is None and run["required_passes"] is None
     assert run["interval"] == {
         "method": "wilson",
@@ -323,8 +323,8 @@ def test_evidence_2_0_0_exports_the_finding_without_changing_the_grade(tmp_path,
 def test_unknown_or_retired_evidence_is_a_manifest_error(mutate, message):
     manifest = _load()
     mutate(manifest)
-    with pytest.raises(hallway.ManifestError, match=message) as caught:
-        hallway.validate_manifest(manifest)
+    with pytest.raises(grades.ManifestError, match=message) as caught:
+        grades.validate_manifest(manifest)
     assert not isinstance(caught.value, KeyError)
 
 
@@ -332,8 +332,8 @@ def test_a_v2_body_with_an_unknown_format_does_not_read_seeds():
     """The old validator read plan.seeds before it looked at the format string."""
     manifest = _load()
     manifest["format"] = "livingproof-hallway-evidence/1.5.0"
-    with pytest.raises(hallway.ManifestError, match="1.5.0") as caught:
-        hallway.validate_manifest(manifest)
+    with pytest.raises(grades.ManifestError, match="1.5.0") as caught:
+        grades.validate_manifest(manifest)
     assert "plan.seeds" not in str(caught.value)
 
 
@@ -341,8 +341,8 @@ def test_indexes_must_be_one_through_count(tmp_path):
     manifest = _load()
     manifest["trials"]["results"][2]["index"] = 4
     path = _copy(tmp_path, manifest)
-    with pytest.raises(hallway.ManifestError, match="indexes"):
-        hallway.verify(path)
+    with pytest.raises(grades.ManifestError, match="indexes"):
+        grades.verify(path)
 
 
 def test_an_unmet_precondition_on_2_0_0_is_unsupported(tmp_path):
@@ -352,8 +352,8 @@ def test_an_unmet_precondition_on_2_0_0_is_unsupported(tmp_path):
     manifest["trials"]["results"] = []
     manifest["trials"]["reproducibility"] = {"compared": False, "identical": None, "finding": None}
     path = _copy(tmp_path, manifest)
-    result = hallway.verify(path)
-    assert result["summary"]["grade"] == hallway.UNSUPPORTED
+    result = grades.verify(path)
+    assert result["summary"]["grade"] == grades.UNSUPPORTED
     assert result["trials"] == []
     assert result["findings"] == []
 
@@ -364,8 +364,8 @@ def test_one_trial_is_not_a_comparison(tmp_path):
     manifest["trials"]["count"] = 1
     manifest["trials"]["results"] = manifest["trials"]["results"][:1]
     manifest["trials"]["reproducibility"] = {"compared": False, "identical": None, "finding": None}
-    result = hallway.verify(_copy(tmp_path, manifest))
-    assert result["summary"]["grade"] == hallway.INSUFFICIENT
+    result = grades.verify(_copy(tmp_path, manifest))
+    assert result["summary"]["grade"] == grades.INSUFFICIENT
     assert (
         result["summary"]["k"],
         result["summary"]["n"],
@@ -375,13 +375,13 @@ def test_one_trial_is_not_a_comparison(tmp_path):
         1,
         1,
     )
-    assert result["summary"]["wilson95"] == hallway.wilson(0, 1)
+    assert result["summary"]["wilson95"] == grades.wilson(0, 1)
     assert result["summary"]["aggregation"] == {"id": "k-of-n-wilson95", "version": "1.0.0"}
     assert "reproducibility" not in result["summary"]
     low, high = result["summary"]["wilson95"]
-    lines = hallway.summary_lines(result)
+    lines = grades.summary_lines(result)
     assert lines[0] == (
-        f"0/1 trials PASS (needs 1), Wilson 95% [{low:.4f}, {high:.4f}]: {hallway.INSUFFICIENT}"
+        f"0/1 trials PASS (needs 1), Wilson 95% [{low:.4f}, {high:.4f}]: {grades.INSUFFICIENT}"
     )
     assert lines[1:] == [
         (
@@ -394,13 +394,11 @@ def test_one_trial_is_not_a_comparison(tmp_path):
 
 def test_media_formats_name_their_trial_key():
     assert (
-        hallway.media_trial_key(json.loads((FIXTURES / "media-2.0.0.json").read_text())) == "index"
+        grades.media_trial_key(json.loads((FIXTURES / "media-2.0.0.json").read_text())) == "index"
     )
-    assert (
-        hallway.media_trial_key(json.loads((FIXTURES / "media-1.0.0.json").read_text())) == "seed"
-    )
-    with pytest.raises(hallway.ManifestError, match="9.0.0") as caught:
-        hallway.media_trial_key(json.loads((FIXTURES / "media-unknown.json").read_text()))
+    assert grades.media_trial_key(json.loads((FIXTURES / "media-1.0.0.json").read_text())) == "seed"
+    with pytest.raises(grades.ManifestError, match="9.0.0") as caught:
+        grades.media_trial_key(json.loads((FIXTURES / "media-unknown.json").read_text()))
     assert not isinstance(caught.value, KeyError)
 
 
@@ -477,12 +475,12 @@ def test_media_2_1_0_names_its_trial_key_and_older_formats_still_do():
         ("media-2.0.0.json", "index"),
         ("media-1.0.0.json", "seed"),
     ):
-        assert hallway.media_trial_key(json.loads((FIXTURES / name).read_text())) == key
-    assert "livingproof-hallway-media/2.1.0" in hallway.MEDIA_FORMATS
-    with pytest.raises(hallway.ManifestError, match="livingproof-hallway-media/9.0.0"):
-        hallway.media_trial_key(json.loads((FIXTURES / "media-unknown.json").read_text()))
-    with pytest.raises(hallway.ManifestError):
-        hallway.media_trial_key({"format": "livingproof-hallway-media/3.0.0"})
+        assert grades.media_trial_key(json.loads((FIXTURES / name).read_text())) == key
+    assert "livingproof-hallway-media/2.1.0" in grades.MEDIA_FORMATS
+    with pytest.raises(grades.ManifestError, match="livingproof-hallway-media/9.0.0"):
+        grades.media_trial_key(json.loads((FIXTURES / "media-unknown.json").read_text()))
+    with pytest.raises(grades.ManifestError):
+        grades.media_trial_key({"format": "livingproof-hallway-media/3.0.0"})
 
 
 def test_media_2_1_0_stops_when_a_trial_has_no_binding_entry(tmp_path):
@@ -523,10 +521,10 @@ def test_the_workflow_rejects_an_unknown_media_format(tmp_path):
 
 def test_evidence_2_plan_is_the_same_threshold_the_bundle_aggregator_uses():
     grade, n, rationale = evaluate.Aggregator().grade(
-        [hallway.PASS, hallway.PASS, hallway.FAIL],
+        [grades.PASS, grades.PASS, grades.FAIL],
         {"trials": {"count": 3}},
     )
-    assert (grade, n) == (hallway.FAIL, 3)
+    assert (grade, n) == (grades.FAIL, 3)
     assert "needs 3" in rationale
 
 
@@ -551,35 +549,35 @@ def _trace_inside_stored_maximum(tmp_path, manifest=None):
 
 
 def test_v1_19_0_identical_repeats_are_one_pass_outcome(tmp_path):
-    result = hallway.verify(_trace_inside_stored_maximum(tmp_path))
+    result = grades.verify(_trace_inside_stored_maximum(tmp_path))
     count = _load()["trials"]["count"]
     statement = f"{count} of {count} repeats agree"
-    assert [t["status"] for t in result["trials"]] == [hallway.PASS] * count
+    assert [t["status"] for t in result["trials"]] == [grades.PASS] * count
     summary = result["summary"]
-    assert summary["grade"] == hallway.PASS
+    assert summary["grade"] == grades.PASS
     assert summary["rationale"] == statement
     assert summary["reproducibility"]["agreeing"] == count
     assert summary["k"] is None and summary["n"] is None
     assert summary["aggregation"]["id"] == "repeated-outcome"
-    assert hallway.summary_lines(result) == [f"{statement}: {hallway.PASS}"]
+    assert grades.summary_lines(result) == [f"{statement}: {grades.PASS}"]
 
 
 def test_v1_19_0_missing_repeat_is_a_mismatched_comparison(tmp_path):
     path = _trace_inside_stored_maximum(tmp_path)
     (path.parent / "trials" / "trial-02.json").unlink()
-    result = hallway.verify(path)
+    result = grades.verify(path)
     summary = result["summary"]
     assert [t["status"] for t in result["trials"]] == [
-        hallway.PASS,
-        hallway.INSUFFICIENT,
-        hallway.PASS,
+        grades.PASS,
+        grades.INSUFFICIENT,
+        grades.PASS,
     ]
-    assert summary["grade"] == hallway.INSUFFICIENT
+    assert summary["grade"] == grades.INSUFFICIENT
     assert summary["k"] is None and summary["n"] is None
     assert summary["wilson95"] == [None, None]
     assert summary["rationale"] == "recorded results do not match the evidence comparison"
     assert "agreeing" not in summary["reproducibility"]
-    assert hallway.summary_lines(result)[0].startswith(
+    assert grades.summary_lines(result)[0].startswith(
         "recorded results do not match the evidence comparison"
     )
 
@@ -650,25 +648,25 @@ def test_verify_reports_the_finding_then_exits_4(tmp_path):
     assert FINDING["detail"] in done.stdout
     assert "exiting 4" in done.stderr
     grade = done.stdout.splitlines()[0]
-    assert grade.endswith(f": {hallway.INSUFFICIENT}")
+    assert grade.endswith(f": {grades.INSUFFICIENT}")
     assert grade.startswith("test-system") is False
     report = json.loads((out / "verification.json").read_text())
-    assert report["summary"]["grade"] == hallway.INSUFFICIENT
+    assert report["summary"]["grade"] == grades.INSUFFICIENT
     assert report["summary"]["aggregation"]["id"] == "repeated-outcome"
     assert report["summary"]["k"] is None and report["summary"]["wilson95"] == [None, None]
     assert report["findings"] == [FINDING]
-    assert [t["status"] for t in report["trials"]] == [hallway.INSUFFICIENT] * 3
+    assert [t["status"] for t in report["trials"]] == [grades.INSUFFICIENT] * 3
     bundle = json.loads((out / "bundle" / "manifest.json").read_text())
     assert bundle["results"][0]["provenance"]["findings"][0]["kind"] == "test-system"
-    assert bundle["results"][0]["original_result"]["status"] == hallway.INSUFFICIENT
+    assert bundle["results"][0]["original_result"]["status"] == grades.INSUFFICIENT
     assert bundle["assessment"]["aggregation"]["id"] == "repeated-outcome"
 
 
 def test_job_exit_follows_the_finding():
     tool = _tool()
-    assert tool.job_exit({"summary": {"grade": hallway.PASS}}) == 0
-    assert tool.job_exit({"findings": [], "summary": {"grade": hallway.FAIL}}) == 0
-    assert tool.job_exit({"findings": [FINDING], "summary": {"grade": hallway.INSUFFICIENT}}) == 4
+    assert tool.job_exit({"summary": {"grade": grades.PASS}}) == 0
+    assert tool.job_exit({"findings": [], "summary": {"grade": grades.FAIL}}) == 0
+    assert tool.job_exit({"findings": [FINDING], "summary": {"grade": grades.INSUFFICIENT}}) == 4
     with pytest.raises(SystemExit, match="not test-system") as caught:
         tool.job_exit({"findings": [{"kind": "FAIL", "name": "robot", "detail": "fell"}]})
     assert caught.value.code == "finding kind is not test-system: 'robot'"
@@ -690,8 +688,8 @@ def test_passing_trials_that_disagree_exit_4_and_are_not_graded_pass(tmp_path):
     assert "test-system reproducibility:" in done.stdout
     report = json.loads((out / "verification.json").read_text())
     count = _load()["trials"]["count"]
-    assert [trial["status"] for trial in report["trials"]] == [hallway.PASS] * count
-    assert report["summary"]["grade"] == hallway.INSUFFICIENT
+    assert [trial["status"] for trial in report["trials"]] == [grades.PASS] * count
+    assert report["summary"]["grade"] == grades.INSUFFICIENT
     assert report["summary"]["aggregation"]["id"] == "repeated-outcome"
     assert report["findings"] == [FINDING]
 
@@ -702,9 +700,9 @@ def test_v1_19_0_one_trial_is_k_of_n(tmp_path):
     manifest["trials"]["count"] = 1
     manifest["trials"]["results"] = manifest["trials"]["results"][:1]
     manifest["trials"]["reproducibility"] = {"compared": False, "identical": None, "finding": None}
-    result = hallway.verify(_trace_inside_stored_maximum(tmp_path, manifest))
+    result = grades.verify(_trace_inside_stored_maximum(tmp_path, manifest))
     summary = result["summary"]
-    assert summary["grade"] == hallway.PASS
+    assert summary["grade"] == grades.PASS
     assert (summary["k"], summary["n"], summary["required_passes"]) == (1, 1, 1)
     assert summary["aggregation"] == {"id": "k-of-n-wilson95", "version": "1.0.0"}
     assert "reproducibility" not in summary

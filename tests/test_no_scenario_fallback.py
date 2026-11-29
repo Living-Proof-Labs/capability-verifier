@@ -2,8 +2,8 @@
 """An empty or Scenario-less evaluators input does not write a Scenario card (#292).
 
 Putting the undeclared wrapper default back, or routing a declaration without a
-Scenario line to wrapper, fails this test. World-graded declarations still use
-the wrappers. The lock pin stays: the wrapper path needs it.
+Scenario line to wrapper, fails this test. World-graded declarations use the
+declared loader. The lock pin is not required.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def test_workflows_have_no_undeclared_scenario_card_fallback():
         assert re.search(r"^mode=skip$", script, re.MULTILINE), script
         assert not re.search(r"^mode=wrapper$", script, re.MULTILINE), script
         assert 'if [ -n "$EVALUATORS" ]' in script
-        assert "expected declared, wrapper, or skip" in script
+        assert "expected declared or skip" in script
 
     descriptions = [
         SCENARIO[True]["workflow_call"]["inputs"]["evaluators"]["description"],
@@ -62,13 +62,10 @@ def test_workflows_have_no_undeclared_scenario_card_fallback():
     assert "inputs.evaluators == ''" in report_if
     assert "scenario-media" not in SCENARIO["jobs"]["report"]["if"]
 
-    # The lock pin stays: world-graded wrappers still install that checkout.
-    locks = (ROOT / "docs" / "locks.md").read_text(encoding="utf-8")
-    assert "evaluators.livingproof-evaluator-scenario.commit" in locks
     definition = (ROOT / "src" / "capability_verifier" / "definition.py").read_text(
         encoding="utf-8"
     )
-    assert '"evaluators": ("livingproof-evaluator-scenario",)' in definition
+    assert '"evaluators": ("livingproof-evaluator-scenario",)' not in definition
 
 
 def _report_would_run(

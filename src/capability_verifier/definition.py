@@ -22,7 +22,7 @@ refused.
 ``0.1.0`` still fails when the robot ``verification.lock.json`` at the locked commit has a
 different sha256 or different releases. ``0.2.0`` owns releases (specs, runner, verifier,
 reporter digest), plan, world, configuration sha256s and the
-``livingproof-evaluator-scenario`` package pin. At the locked commit it compares each
+optional ``livingproof-evaluator-scenario`` package pin. At the locked commit it compares each
 configuration file's sha256, the ``[tool.livingproof]`` adapter string in ``pyproject.toml``,
 and the configuration names in ``robot.json``. It compares that evaluator pin with the
 tag the locked verifier requests and the commit that verifier's lock resolves, and the
@@ -85,7 +85,7 @@ V2_SHAPE = {
     "plan": (),
     "world": ("id", "version"),
     "configurations": (),
-    "evaluators": ("livingproof-evaluator-scenario",),
+    "evaluators": (),
     # evaluators.livingproof-evaluator-run is optional and tag-only
     # (repository + tag, no commit). When present, _v2_details checks it.
 }
@@ -496,12 +496,13 @@ def _v2_details(lock: dict) -> list[str]:
             _pin_problems("releases.reporter", releases["reporter"], require_digest=True)
         )
     evaluators = lock.get("evaluators") if isinstance(lock.get("evaluators"), dict) else {}
-    problems.extend(
-        _pin_problems(
-            "evaluators.livingproof-evaluator-scenario",
-            evaluators.get("livingproof-evaluator-scenario"),
+    if "livingproof-evaluator-scenario" in evaluators:
+        problems.extend(
+            _pin_problems(
+                "evaluators.livingproof-evaluator-scenario",
+                evaluators.get("livingproof-evaluator-scenario"),
+            )
         )
-    )
     if "livingproof-evaluator-run" in evaluators:
         problems.extend(
             _pin_problems(
@@ -781,8 +782,16 @@ def pinned_robot_problems(lock: dict, dest: Path) -> list[str]:
 
 
 def evaluator_install_problems(lock: dict, dest: Path) -> list[str]:
-    """The locked evaluator pin against the verifier checkout that ``uv sync`` installs."""
-    pin = lock["evaluators"]["livingproof-evaluator-scenario"]
+    """The locked evaluator pin against the verifier checkout, when both still have one.
+
+    The verifier no longer bundles livingproof-evaluator-scenario. A lock without
+    that pin is fine. A lock that still names one is checked against the locked
+    verifier checkout, which may still request the package.
+    """
+    evaluators = lock.get("evaluators") if isinstance(lock.get("evaluators"), dict) else {}
+    pin = evaluators.get("livingproof-evaluator-scenario")
+    if not isinstance(pin, dict):
+        return []
     verifier = lock["releases"]["verifier"]
     checkout(verifier["repository"], verifier["commit"], dest)
     return evaluator_pin.evaluator_pin_problems(pin["repository"], pin["tag"], pin["commit"], dest)

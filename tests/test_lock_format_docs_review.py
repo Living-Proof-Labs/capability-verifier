@@ -163,9 +163,9 @@ def test_the_evaluator_tag_and_robot_path_sections_name_the_rules():
     assert "cannot resolve tag" in tag
     assert "not the locked commit" in tag
     assert "empty tag fails earlier" in tag
-    assert "uv sync --locked" in tag
-    assert "evaluator/src" in tag
-    assert "livingproof_evaluator_scenario imported from" in tag
+    assert "optional" in tag
+    assert "declaration line" in tag
+    assert "v1.9.0" in tag
     path = _section(
         text, "## A caller lock committed in the robot repository", "## Recorded hashes"
     )

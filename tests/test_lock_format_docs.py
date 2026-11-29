@@ -184,8 +184,17 @@ def _required_leaves(lock, directory):
 
 def _optional_pins(lock, directory):
     digests, images = [], []
+    lock = copy.deepcopy(lock)
+    evaluators = lock.setdefault("evaluators", {})
+    if "livingproof-evaluator-scenario" not in evaluators:
+        evaluators["livingproof-evaluator-scenario"] = {
+            "repository": "Org/evaluator",
+            "tag": "v1.2.3",
+            "commit": "e" * 40,
+        }
+        assert _read_error(lock, directory) is None
     pins = [f"releases.{name}" for name in d.V2_SHAPE["releases"] if name != "reporter"]
-    pins += [f"evaluators.{name}" for name in d.V2_SHAPE["evaluators"]]
+    pins += ["evaluators.livingproof-evaluator-scenario"]
     for pin in pins:
         valid = copy.deepcopy(lock)
         _set_path(valid, pin + ".digest", DIGEST)
@@ -390,7 +399,6 @@ def test_checker_messages_are_documented():
         "NOT RELEASED:": ROOT / "src/capability_verifier/repin.py",
         "every ref is a released tag": ROOT / "src/capability_verifier/repin.py",
         "committed in the robot repository": ROOT / ".github/workflows/scenario.yml",
-        "not evaluator/src": ROOT / ".github/workflows/scenario.yml",
         "the verification lock is stale": ROOT / ".github/scripts/apply_resolved_pins.sh",
         "a 40-character lowercase hexadecimal SHA": ROOT / ".github/scripts/apply_resolved_pins.sh",
         "does not match the commit for tag": ROOT / ".github/scripts/apply_resolved_pins.sh",

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from capability_verifier import hallway
+from capability_verifier import grades
 
 RECORD = "UNSUPPORTED: precondition scenario_supported unmet"
 ROBOT = "unitree-g1"
@@ -23,7 +23,7 @@ ROBOT = "unitree-g1"
 
 def _observation(**changes):
     observation = {
-        "format": hallway.OBSERVATION_FORMAT,
+        "format": grades.OBSERVATION_FORMAT,
         "end": "crossed_exit",
         "duration_s": 12.0,
         "exit_time": 12.0,
@@ -90,7 +90,7 @@ def _v1(tmp_path: Path, *, scenario: str, record: str | None, failing: bool, tri
             {"seed": seed, "path": name, "sha256": hashlib.sha256(target.read_bytes()).hexdigest()}
         )
     manifest = {
-        "format": hallway.MANIFEST_FORMAT,
+        "format": grades.MANIFEST_FORMAT,
         "plan": {
             "scenario": scenario,
             "trials": trials,
@@ -109,7 +109,7 @@ def _v1(tmp_path: Path, *, scenario: str, record: str | None, failing: bool, tri
 def _v2_record(tmp_path: Path, scenario: str) -> Path:
     """The simulator shape: the record, a planned trial, and no trial results."""
     manifest = {
-        "format": hallway.EVIDENCE_V2,
+        "format": grades.EVIDENCE_V2,
         "plan": {"scenario": scenario, "command_speed": 0.5, "trials": {"count": 1}},
         **_profile(),
         "trials": {
@@ -129,22 +129,22 @@ def _v2_record(tmp_path: Path, scenario: str) -> Path:
 
 
 def _report(result: dict) -> str:
-    return "\n".join(hallway.summary_lines(result))
+    return "\n".join(grades.summary_lines(result))
 
 
 def test_the_scenario_supported_record_grades_unsupported(tmp_path):
     """walk-corner evidence that holds the record, with no trials, is UNSUPPORTED."""
-    result = hallway.verify(_v2_record(tmp_path, "walk-corner@0.1.0"))
+    result = grades.verify(_v2_record(tmp_path, "walk-corner@0.1.0"))
     summary = result["summary"]
-    assert summary["grade"] == hallway.UNSUPPORTED
-    assert summary["grade"] != hallway.FAIL
+    assert summary["grade"] == grades.UNSUPPORTED
+    assert summary["grade"] != grades.FAIL
     assert result["trials"] == []
     assert result["failures"] == []
     report = _report(result)
     assert "not supported" in report
     assert "walk-corner" in report
     assert ROBOT in report
-    assert hallway.FAIL not in report
+    assert grades.FAIL not in report
 
 
 def test_a_no_trial_record_never_grades_fail(tmp_path):
@@ -153,15 +153,15 @@ def test_a_no_trial_record_never_grades_fail(tmp_path):
     With the record ignored, k of N on an empty plan is FAIL. The record stays UNSUPPORTED.
     """
     path = _v1(tmp_path, scenario="walk-hallway@0.1.0", record=RECORD, failing=False, trials=0)
-    result = hallway.verify(path)
-    assert result["summary"]["grade"] == hallway.UNSUPPORTED
-    assert result["summary"]["grade"] != hallway.FAIL
+    result = grades.verify(path)
+    assert result["summary"]["grade"] == grades.UNSUPPORTED
+    assert result["summary"]["grade"] != grades.FAIL
     assert result["trials"] == []
     assert result["failures"] == []
     report = _report(result)
     assert "not supported" in report
     assert "walk-hallway" in report
-    assert hallway.FAIL not in report
+    assert grades.FAIL not in report
 
 
 def _sim_unsupported(tmp_path: Path) -> Path:
@@ -170,7 +170,7 @@ def _sim_unsupported(tmp_path: Path) -> Path:
     No stdout sentence is stored. The world has only id and version. No trial results.
     """
     manifest = {
-        "format": hallway.EVIDENCE_V2,
+        "format": grades.EVIDENCE_V2,
         "plan": {
             "scenario": "walk-corner@0.1.0",
             "command_speed": 0.5,
@@ -229,30 +229,30 @@ def test_the_manifest_sim_mujoco_55_writes_is_unsupported(tmp_path, monkeypatch)
     monkeypatch.setenv("LIVINGPROOF_VERIFIER_VERSION", "1.4.2")
     monkeypatch.setenv("SOURCE_COMMIT", "0" * 40)
     evidence = _sim55_manifest(tmp_path)
-    result = hallway.verify(evidence)
-    assert result["summary"]["grade"] == hallway.UNSUPPORTED
+    result = grades.verify(evidence)
+    assert result["summary"]["grade"] == grades.UNSUPPORTED
     assert result["trials"] == []
     assert result["failures"] == []
     report = _report(result)
     assert "not supported" in report
     assert "walk-corner" in report
     assert "toy-robot" in report
-    assert hallway.FAIL not in report
+    assert grades.FAIL not in report
     out = tmp_path / "verified"
     exported = _tool().export(evidence, out, prototype=True)
-    assert exported["summary"]["grade"] == hallway.UNSUPPORTED
+    assert exported["summary"]["grade"] == grades.UNSUPPORTED
     assert not (out / "bundle").exists()
     reports = out / "reports"
     for name in ("report.json", "report.md", "report.html", "report.txt"):
         text = (reports / name).read_text()
         assert "not supported" in text
-        assert hallway.FAIL not in text
+        assert grades.FAIL not in text
     body = json.loads((reports / "report.json").read_text())
     [row] = _site_outcome(body)
     assert row == {
         "capability": "walk-corner",
         "system": "toy-robot/stock",
-        "grade": hallway.UNSUPPORTED,
+        "grade": grades.UNSUPPORTED,
         "passed": exported["summary"]["k"],
         "trials": exported["summary"]["n"],
         "required": exported["summary"]["required_passes"],
@@ -269,16 +269,16 @@ def test_the_manifest_sim_mujoco_55_writes_is_unsupported(tmp_path, monkeypatch)
 
 def test_sim_evidence_without_world_geometry_is_unsupported(tmp_path):
     """The #55 record is graded before clear_width is required."""
-    result = hallway.verify(_sim_unsupported(tmp_path))
-    assert result["summary"]["grade"] == hallway.UNSUPPORTED
-    assert result["summary"]["grade"] != hallway.FAIL
+    result = grades.verify(_sim_unsupported(tmp_path))
+    assert result["summary"]["grade"] == grades.UNSUPPORTED
+    assert result["summary"]["grade"] != grades.FAIL
     assert result["trials"] == []
     assert result["failures"] == []
     report = _report(result)
     assert "not supported" in report
     assert "walk-corner" in report
     assert ROBOT in report
-    assert hallway.FAIL not in report
+    assert grades.FAIL not in report
 
 
 def test_recorded_trials_beside_unmet_scenario_supported_are_an_error(tmp_path):
@@ -293,26 +293,26 @@ def test_recorded_trials_beside_unmet_scenario_supported_are_an_error(tmp_path):
         }
     )
     path.write_text(json.dumps(manifest))
-    with pytest.raises(hallway.ManifestError, match="disagreement"):
-        hallway.verify(path)
+    with pytest.raises(grades.ManifestError, match="disagreement"):
+        grades.verify(path)
 
 
 def test_a_normal_pass_record_is_unchanged(tmp_path):
-    result = hallway.verify(
+    result = grades.verify(
         _v1(tmp_path, scenario="walk-hallway@0.1.0", record=None, failing=False, trials=1)
     )
-    assert result["summary"]["grade"] == hallway.PASS
+    assert result["summary"]["grade"] == grades.PASS
     assert result["failures"] == []
     assert "not supported" not in _report(result)
 
 
 def test_a_normal_fail_record_is_unchanged(tmp_path):
-    result = hallway.verify(
+    result = grades.verify(
         _v1(tmp_path, scenario="walk-hallway@0.1.0", record=None, failing=True, trials=1)
     )
-    assert result["summary"]["grade"] == hallway.FAIL
+    assert result["summary"]["grade"] == grades.FAIL
     assert result["failures"]
-    assert result["trials"][0]["status"] == hallway.FAIL
+    assert result["trials"][0]["status"] == grades.FAIL
     assert "not supported" not in _report(result)
 
 
@@ -361,7 +361,7 @@ def test_export_writes_a_checksummed_report_and_no_bundle(tmp_path, monkeypatch)
     monkeypatch.setenv("SOURCE_COMMIT", "0" * 40)
     out = tmp_path / "verified"
     result = _tool().export(_sim_unsupported(tmp_path), out, prototype=True)
-    assert result["summary"]["grade"] == hallway.UNSUPPORTED
+    assert result["summary"]["grade"] == grades.UNSUPPORTED
     assert not (out / "bundle").exists()
     reports = out / "reports"
     for name in ("report.json", "report.md", "report.html", "report.txt", "SHA256SUMS"):
@@ -369,12 +369,12 @@ def test_export_writes_a_checksummed_report_and_no_bundle(tmp_path, monkeypatch)
     for name in ("report.json", "report.md", "report.html", "report.txt"):
         text = (reports / name).read_text()
         assert "not supported" in text
-        assert hallway.FAIL not in text
+        assert grades.FAIL not in text
     body = json.loads((reports / "report.json").read_text())
     [row] = _site_outcome(body)
     assert row["capability"] == "walk-corner"
     assert row["system"] == "unitree-g1/stock"
-    assert row["grade"] == hallway.UNSUPPORTED
+    assert row["grade"] == grades.UNSUPPORTED
     assert row["passed"] == result["summary"]["k"]
     assert row["trials"] == result["summary"]["n"]
     assert row["required"] == result["summary"]["required_passes"]

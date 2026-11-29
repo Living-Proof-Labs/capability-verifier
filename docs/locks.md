@@ -265,9 +265,10 @@ configuration sha256s.
 | `configurations[].path` | A relative path inside the robot repository. An absolute path, or a path that contains `..`, fails before any fetch. |
 | `configurations[].sha256` | 64 lowercase hexadecimal characters. `lock --check` compares it with the file at the locked commit. |
 | `plan.command_speed` | A JSON number. A boolean fails. Required when `scenario` is `walk-hallway@…`. Another scenario may leave it out (walk-corner takes its speed from its parameter file); when present it is still a JSON number. |
-| `evaluators.livingproof-evaluator-scenario.repository` | `OWNER/NAME` |
-| `evaluators.livingproof-evaluator-scenario.tag` | `vX.Y.Z`. The tag must resolve to the locked commit. |
-| `evaluators.livingproof-evaluator-scenario.commit` | 40 lowercase hexadecimal characters |
+| `evaluators` | Required object. May be empty. A Scenario pin under `evaluators.livingproof-evaluator-scenario` is optional. |
+| `evaluators.livingproof-evaluator-scenario.repository` | Optional. When the pin is present, `OWNER/NAME`. |
+| `evaluators.livingproof-evaluator-scenario.tag` | Optional. When the pin is present, `vX.Y.Z`. The tag must resolve to the locked commit. |
+| `evaluators.livingproof-evaluator-scenario.commit` | Optional. When the pin is present, 40 lowercase hexadecimal characters. |
 
 `evaluators.livingproof-evaluator-run` is optional. When present it is a
 tag-only pin: `repository` (`OWNER/NAME`) and `tag` (`vX.Y.Z`). There is
@@ -285,7 +286,7 @@ either one passes a declaration line and runs
 ```text
 <owner>/<repo>@<ref>/<path>.json
 Living-Proof-Labs/livingproof-evaluator-run@v1.9.0/livingproof-evaluator.json
-Living-Proof-Labs/livingproof-evaluator-scenario@v1.6.0/livingproof-evaluator.json
+Living-Proof-Labs/livingproof-evaluator-scenario@v1.9.0/livingproof-evaluator.json
 ```
 
 `ref` is a release tag `vMAJOR.MINOR.PATCH` or a 40-character hexadecimal
@@ -299,29 +300,24 @@ Empty, the default, runs no evaluators in this workflow and writes no Run
 Integrity card and no Scenario card. The collector does not invent
 `integrity_not_run` when no integrity result was collected, and it does not
 invent a Scenario card when no trial evaluator results were collected. When
-a line declares a scenario evaluator and the evidence is walk-hallway,
-`scenario-evaluator` and `scenario-media` run that line through the loader
-and do not run the hardcoded tools. `scenario-media` runs when
-`inputs.evaluators` is set, even if `evaluator-commit` is empty; a
-world-graded wrapper run without that pin fails the job rather than skipping
-it. The lock pin `evaluators.livingproof-evaluator-scenario` stays because
-that wrapper path needs it; the pin alone does not start either job or write
-a Scenario card. A declaration with no Scenario line, including one that
-declares only Run Integrity, is `skip` and writes no Scenario card. A
-wrapper run with no world document and no pin writes a
-`NO-MEDIA-RESULTS.txt` note and exits 0. The world check exits 10 when the
-evidence has a world document and 11 when it does not; any other outcome
-fails the job rather than writing the note. The
+a line declares a scenario evaluator,
+`scenario-evaluator` and `scenario-media` run that line through the loader,
+including world-graded scenarios such as walk-corner. The lock pin
+`evaluators.livingproof-evaluator-scenario` is optional and is not a
+declaration: the pin alone does not start either job or write a Scenario
+card. A declaration with no Scenario line, including one that
+declares only Run Integrity, is `skip` and writes no Scenario card. The
 trial writes one result file per trial into `{result_dir}`. `{result}` is
-never used on a scenario. The media run starts only when the loader has both
-a media directory and a world document; walk-hallway has no world document,
-so it writes no media result. Both jobs pass `--specs-root .specs-hallway`,
-the catalog the job fetched, because the loader package is the `workflow-src`
+never used on a scenario. A media descriptor that still names `{world}`
+starts only when a world document is present. A descriptor that names
+`{worlds_root}` does not need that file. Both jobs pass
+`--specs-root .specs-hallway` and `--worlds-root .worlds`,
+the catalogs the job fetched, because the loader package is the `workflow-src`
 checkout and would otherwise look for the parameter file there. A relative
-`--specs-root` is read against the current working directory, not the imported
-package. The option is used only when a scenario line runs. A world-graded
-scenario, including walk-corner,
-keeps the hardcoded tools. At most one line may have `grading: robot`. Two
+`--specs-root` or `--worlds-root` is read against the current working directory,
+not the imported package. The options are used only when a scenario line runs,
+and they fill `{specs_root}` and `{worlds_root}`. At most one line may have
+`grading: robot`. Two
 are refused before anything is installed, and the error names both lines.
 Other kinds are still run by the caller with
 `python -m capability_verifier.evaluators`:
@@ -483,9 +479,7 @@ from the two robot fixtures.
       "configurations[].sha256",
       "configurations[].version",
       "definition.sha256",
-      "evaluators.livingproof-evaluator-scenario.commit",
-      "evaluators.livingproof-evaluator-scenario.repository",
-      "evaluators.livingproof-evaluator-scenario.tag",
+      "evaluators",
       "format",
       "plan.command_speed",
       "procedure",
@@ -724,7 +718,7 @@ of it. On the robot tree:
 - `robot.lock must have path, sha256` on a `0.1.0` lock
 - `releases.verifier must have repository, tag, commit` on a `0.1.0` lock
 - `missing {key}`
-- `{key} must have {children}`, including `definition must have sha256`, `robot must have repository, commit, configurations, lock` (`0.1.0`), `robot must have repository, commit, configurations, adapter` (`0.2.0`), `releases must have verifier` (`0.1.0`), `releases must have specs, runner, verifier, reporter` (`0.2.0`), `world must have id, version`, and `evaluators must have livingproof-evaluator-scenario`
+- `{key} must have {children}`, including `definition must have sha256`, `robot must have repository, commit, configurations, lock` (`0.1.0`), `robot must have repository, commit, configurations, adapter` (`0.2.0`), `releases must have verifier` (`0.1.0`), `releases must have specs, runner, verifier, reporter` (`0.2.0`), `world must have id, version`, and, when present, `evaluators.livingproof-evaluator-scenario` is checked as a pin
 - `procedure must be one of ['scenario', 'walk-hallway']`
 - `format is not livingproof-verification-lock/0.1.0 or livingproof-verification-lock/0.2.0`
 - `{path}: not valid JSON ({error}); re-run lock and review`
@@ -766,9 +760,13 @@ The messages:
 
 ## Evaluator tag
 
-On a `0.2.0` lock, `lock --check` checks out `releases.verifier` and compares
-`evaluators.livingproof-evaluator-scenario` with that tree. Three comparisons
-all have to hold:
+On a `0.2.0` lock, `evaluators.livingproof-evaluator-scenario` is optional.
+A lock without that pin is accepted. When the pin is present, `lock --check`
+checks out `releases.verifier` and compares the pin with that tree only if
+that verifier still requests the package. Callers declare Scenario with a
+declaration line, for example
+`Living-Proof-Labs/livingproof-evaluator-scenario@v1.9.0/livingproof-evaluator.json`.
+When a comparison does run, three checks have to hold:
 
 1. `pyproject.toml` requests `livingproof-evaluator-scenario` from the locked repository at the locked tag. The dependency text is `livingproof-evaluator-scenario @ git+https://github.com/{repository}[.git]@{tag}`.
 2. `uv.lock` resolves that package to the same repository, tag and commit. The source text is `https://github.com/{repository}[.git]?rev={tag}#{commit}`.
@@ -790,20 +788,11 @@ accepted a `vX.Y.Z` tag. An empty tag fails earlier with
 pass an empty tag into the same comparison: the plan output `evaluator-tag` is
 the pin's tag, or empty when the selected file has no tag.
 
-The plan step `Every ref is a released tag` runs that comparison when
-`evaluator-commit` is non-empty. It imports `capability_verifier.evaluator_pin`
-from this workflow's source (`workflow-src/src`) when that checkout is present,
-and from the locked verifier checkout otherwise. The scenario-evaluator job
-receives `evaluator-tag` and repeats the comparison in the verifier checkout.
-It then runs `uv sync --locked` in the evaluator checkout, puts `evaluator/src`
-and that checkout's site-packages on `PYTHONPATH` ahead of the verifier tree,
-and imports `livingproof_evaluator_scenario`. The import has to land under
-`evaluator/src`. Otherwise the job exits 1 with
-`livingproof_evaluator_scenario imported from {path}, not evaluator/src`.
-
-When `evaluator-commit` is empty, that job skips the pin comparison and imports
-through `PYTHONPATH=src` from the verifier checkout. A robot lock with no
-`evaluators` object takes that path.
+The plan step `Every ref is a released tag` still runs that comparison when
+`evaluator-commit` is non-empty, so an older verifier that bundled the package
+can check a lock that still names the pin. A current verifier does not request
+the package, and does not start the Scenario jobs from the pin. Scenario runs
+only from a declaration line, through the loader.
 
 <span id="caller-lock-on-the-robot-path"></span>
 
@@ -907,26 +896,18 @@ the sums cover the edited files. The reporter's own grade line is unchanged.
 
 ## Recordings in the scenario media job
 
-The `scenario-media` job runs the scenario evaluator on each trial's MCAP, read through that trial's
-binding file (media 2.1.0 and 2.2.0; this job does not read the 2.2.0 `robot_mcap` recording). It needs the `media` job, runs only when the lock pins the scenario
-evaluator by commit, and never holds up the report. The evaluator resolves every limit from the run's
-`manifest.json`; the job passes none, and a limit the manifest cannot give leaves its step
-`NOT_EVALUATED` (`missing_threshold`). Each result names the evaluator (id, version, and the pinned
+The `scenario-media` job runs a declared scenario evaluator on each trial's MCAP, read through that trial's
+binding file (media 2.1.0 and 2.2.0; this job does not read the 2.2.0 `robot_mcap` recording). It needs the `media` job, runs only when
+`inputs.evaluators` declares a Scenario line, and never holds up the report. The loader passes
+`--specs-root .specs-hallway` and `--worlds-root .worlds` so `{specs_root}` and `{worlds_root}`
+are filled. The evaluator resolves every limit from the run's
+`manifest.json`; a limit the manifest cannot give leaves its step
+`NOT_EVALUATED` (`missing_threshold`). Each result names the evaluator (id, version, and the declared
 commit with a digest of its source). Its files go to the artifact `evaluator-results-livingproof-scenario-media-<configuration>`,
 which the report collects like the other evaluator results, so wall-contact steps and any
 `NOT_EVALUATED` step appear on the capability report.
 
-The job builds the evaluator at the lock's release, as `scenario-evaluator` does. `actions/checkout`
-fetches the locked commit shallow and without tags, which hatch-vcs builds as `0.1.dev1`, so
-`evaluator_pin --checkout evaluator` first fetches the locked tag into that checkout, after checking
-it names the locked commit, and only then runs `uv sync`. Before grading, the job refuses two things
-(exit 1, no results): an evaluator imported from anywhere but `evaluator/src` (a stale copy in the
-verifier environment), and a build whose `importlib.metadata` version is not the release the pin step
-printed ("reports ... not the locked ..."). So each result names the release, not `0.1.dev1`. The
-evaluator pin is `v1.5.3` (commit `ca9d337`), which is also the verifier's own pinned dependency
-(`pyproject.toml` and `uv.lock`); the media runner arrived in `v1.5.0` (commit `3fab127`),
-and a pin older than that leaves a `NO-MEDIA-RESULTS.txt` note instead. A run without a world
-document leaves one too. The job stops after 30 minutes. The collector leaves any result file that is not valid JSON (truncated, invalid or not
+A lock pin alone does not start this job. The job stops after 30 minutes. The collector leaves any result file that is not valid JSON (truncated, invalid or not
 UTF-8), from any evaluator, and any media result whose `media/thresholds.json` is missing, off the
 report. It names each one, with its reason, on stdout ("skipped (unusable result: ...)") and
 stderr, and in `evaluator-result-problems.txt` in the report directory, where each line names the

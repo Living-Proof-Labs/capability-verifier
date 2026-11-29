@@ -28,7 +28,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from capability_verifier import evaluate, hallway
+from capability_verifier import evaluate, grades
 from capability_verifier.declared import refuse as refuse_declared
 from capability_verifier.scenario_parameters import checkout, scenario_identity
 
@@ -169,7 +169,7 @@ def description(path: Path = DESCRIPTION, commit: str | None = None) -> dict | N
     if text.get("format") != "livingproof-scenario-description/0.1":
         raise SystemExit(f"{path}: unknown scenario description format {text.get('format')!r}")
     scenario = text.get("scenario", {}).get("id", "walk-hallway")
-    source = {"path": f"specs/scenarios/{scenario}/description.json", "sha256": hallway._sha(path)}
+    source = {"path": f"specs/scenarios/{scenario}/description.json", "sha256": grades._sha(path)}
     if commit:
         source["commit"] = commit
     return {"source": source, **text}
@@ -215,7 +215,7 @@ def write_unsupported_report(out: Path, result: dict, evidence: dict) -> None:
     """
     reports = out / "reports"
     reports.mkdir(parents=True)
-    text = "\n".join(hallway.summary_lines(result)) + "\n"
+    text = "\n".join(grades.summary_lines(result)) + "\n"
     summary = result["summary"]
     document = {
         "report_version": "1.0.0",
@@ -301,12 +301,10 @@ def _export(
         released = True
     if declared:
         with checkout(ROOT / ".specs-hallway", ROOT / ".worlds"):
-            result = hallway.verify(manifest_path)
+            result = grades.verify(manifest_path)
     else:
-        result = hallway.verify(
-            manifest_path
-        )  # raises ManifestError for JSON, fields, plan, trials
-    if result["summary"]["grade"] == hallway.UNSUPPORTED:
+        result = grades.verify(manifest_path)  # raises ManifestError for JSON, fields, plan, trials
+    if result["summary"]["grade"] == grades.UNSUPPORTED:
         # The reporter bundle has no UNSUPPORTED status. The published report is still written.
         evidence = json.loads(manifest_path.read_text())
         write_unsupported_report(out, result, evidence)
@@ -364,7 +362,7 @@ def _export(
             )
         assessments = []
         for a in t["assessments"]:
-            kind = hallway.REPORTER_KIND[a["assessor"]["type"]]
+            kind = grades.REPORTER_KIND[a["assessor"]["type"]]
             if kind is None:
                 raise SystemExit("agent assessments have no reporter bundle kind yet")
             assessments.append(
@@ -390,7 +388,7 @@ def _export(
             "simulator": evidence.get("environment"),
             "summary": result["summary"],
         }
-        if evidence.get("format") == hallway.EVIDENCE_V2:
+        if evidence.get("format") == grades.EVIDENCE_V2:
             # The evidence record, copied. The run assessment reads it and does not recompute it.
             provenance["reproducibility"] = evidence["trials"]["reproducibility"]
             provenance["repeat_records"] = evidence["trials"]["results"]
@@ -439,7 +437,7 @@ def _export(
         complete = {
             r["id"]: all(
                 (bundle_dir / e["path"]).is_file()
-                and hallway._sha(bundle_dir / e["path"]) == e["sha256"]
+                and grades._sha(bundle_dir / e["path"]) == e["sha256"]
                 for e in r["evidence"]
             )
             and bool(r["evidence"])
@@ -513,11 +511,11 @@ if __name__ == "__main__":
     a = p.parse_args()
     try:
         r = export(a.manifest, a.out, a.prototype, a.bundle_version, declared=a.declared)
-    except hallway.ManifestError as e:
+    except grades.ManifestError as e:
         raise SystemExit(f"invalid evidence manifest {a.manifest}: {e}") from None
     except ProducerError as e:
         raise SystemExit(f"cannot label the bundle producer: {e}") from None
-    print("\n".join(hallway.summary_lines(r)))
+    print("\n".join(grades.summary_lines(r)))
     code = job_exit(r)
     if code:
         print(

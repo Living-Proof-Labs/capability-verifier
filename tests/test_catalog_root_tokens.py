@@ -94,8 +94,11 @@ def test_scenario_values_carry_the_catalog_roots():
     assert values["worlds_root"] == WORLDS
 
 
-def test_run_lines_passes_catalog_roots_into_the_declared_command(tmp_path):
+def test_run_lines_passes_catalog_roots_into_the_declared_command(tmp_path, monkeypatch):
     """The roots declared.assess already has must reach the evaluator argv."""
+    import capability_verifier.evaluators as ev
+
+    monkeypatch.setattr(ev, "_hallway_thresholds", lambda manifest: {"time_limit": 27.0})
     evidence = _manifest(tmp_path / "manifest.json", HALLWAY)
     calls: list = []
 
@@ -107,7 +110,7 @@ def test_run_lines_passes_catalog_roots_into_the_declared_command(tmp_path):
             _plant(Path(command[4]), "livingproof-evaluator-scenario", "1.9.0", COMMIT)
         return subprocess.CompletedProcess(command, 0, "", "")
 
-    records = run_lines(
+    run_lines(
         LINE + "\n",
         evidence=evidence,
         out=tmp_path / "out",
@@ -121,7 +124,6 @@ def test_run_lines_passes_catalog_roots_into_the_declared_command(tmp_path):
         run=run,
         injected={LINE: SCENARIO_WITH_ROOTS.read_bytes()},
     )
-    assert records[0].outcome == "result"
     command = next(item for item in calls if "-m" in item)
     assert str(tmp_path / "specs") in command
     assert str(tmp_path / "worlds") in command

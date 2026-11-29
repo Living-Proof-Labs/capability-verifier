@@ -30,7 +30,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from . import hallway
+from . import grades
 from .specs_ref import (
     SPECS,  # noqa: F401  re-exported; callers read evaluate.SPECS
     accepted_reference,
@@ -38,11 +38,11 @@ from .specs_ref import (
     reported_contract,
 )
 
-PASS, FAIL, INSUFFICIENT = hallway.PASS, hallway.FAIL, hallway.INSUFFICIENT
+PASS, FAIL, INSUFFICIENT = grades.PASS, grades.FAIL, grades.INSUFFICIENT
 INCOMPATIBLE = "INCOMPATIBLE"
 STATUSES = (PASS, FAIL, INSUFFICIENT, INCOMPATIBLE)
 FORMAT = "livingproof-run-assessment/0.1"
-EVALUATOR_VERSIONS = {name: hallway.VERSION for name in hallway.EVALUATORS}
+EVALUATOR_VERSIONS = {name: grades.VERSION for name in grades.EVALUATORS}
 
 
 def required_evaluators(spec: dict) -> tuple:
@@ -53,8 +53,8 @@ def required_evaluators(spec: dict) -> tuple:
     """
     capability, revision = spec.get("capability"), spec.get("revision")
     if capability == "walk-hallway" or not isinstance(capability, str):
-        return hallway.EVALUATORS
-    return hallway.scenario_evaluators({"plan": {"scenario": f"{capability}@{revision}"}})
+        return grades.EVALUATORS
+    return grades.scenario_evaluators({"plan": {"scenario": f"{capability}@{revision}"}})
 
 
 FAILURE_KEYS = {"check", "observed", "limit", "unit", "t", "seed"}
@@ -136,22 +136,22 @@ class TrialEvaluator(Protocol):
 
 
 class HallwayEvaluator:
-    """The four walk-hallway evaluators, unchanged from ``hallway.EVALUATE``."""
+    """The four walk-hallway evaluators, unchanged from ``grades.EVALUATE``."""
 
     id = "walk-hallway"
-    version = hallway.VERSION
+    version = grades.VERSION
 
     def assess(self, observation, thresholds, evidence_id, seed=None):
-        if observation.get("format") not in hallway.OBSERVATION_FORMATS:
+        if observation.get("format") not in grades.OBSERVATION_FORMATS:
             return [
-                hallway.assessment(
-                    n, INSUFFICIENT, f"unknown observation format{hallway._seed(seed)}", evidence_id
+                grades.assessment(
+                    n, INSUFFICIENT, f"unknown observation format{grades._seed(seed)}", evidence_id
                 )
-                for n in hallway.EVALUATORS
+                for n in grades.EVALUATORS
             ]
         return [
-            hallway.EVALUATE[n](observation, thresholds, evidence_id, seed)
-            for n in hallway.EVALUATORS
+            grades.EVALUATE[n](observation, thresholds, evidence_id, seed)
+            for n in grades.EVALUATORS
         ]
 
 
@@ -216,7 +216,7 @@ class AllRequiredV1(Policy):
     replaced or averaged away.
     """
 
-    id, version = hallway.POLICY["id"], hallway.POLICY["version"]
+    id, version = grades.POLICY["id"], grades.POLICY["version"]
 
     def __init__(self, *, validated_spec: dict | None = None, required: tuple | None = None):
         # Only the declared-input export path supplies this context, after its
@@ -283,10 +283,10 @@ class AllRequiredV1(Policy):
         )
 
     @staticmethod
-    def members_supported(assessments, required=hallway.EVALUATORS) -> bool:
-        versions = {name: hallway.VERSION for name in required}
+    def members_supported(assessments, required=grades.EVALUATORS) -> bool:
+        versions = {name: grades.VERSION for name in required}
         for a in assessments:
-            if a["kind"] not in hallway.ASSESSOR_TYPES:
+            if a["kind"] not in grades.ASSESSOR_TYPES:
                 return False
             if a["kind"] == "deterministic" and versions.get(a["evaluator"]) != a["version"]:
                 return False
@@ -296,7 +296,7 @@ class AllRequiredV1(Policy):
 
 
 def wilson(k, n):
-    return hallway.wilson(k, n)
+    return grades.wilson(k, n)
 
 
 # Compared repeats are one outcome, not independent samples. Seeded runs stay k-of-n-wilson95.
@@ -444,7 +444,7 @@ class Aggregator:
 
     A seeded plan is k-of-n-wilson95: k PASS of planned N, needing ``required_passes``,
     with a Wilson 95% interval. Evidence 2.0.0 has no ``required_passes``.
-    ``hallway.planned_counts`` supplies N as the threshold for that seeded rule.
+    ``grades.planned_counts`` supplies N as the threshold for that seeded rule.
 
     When the evidence reproducibility record says the repeats were compared, the run
     is one outcome plus that record. Identical repeats say ``N of N repeats agree``
@@ -453,7 +453,7 @@ class Aggregator:
     That grade is not a robot PASS or FAIL.
     """
 
-    id, version = hallway.AGGREGATION["id"], hallway.AGGREGATION["version"]
+    id, version = grades.AGGREGATION["id"], grades.AGGREGATION["version"]
 
     @property
     def ref(self) -> dict:
@@ -461,7 +461,7 @@ class Aggregator:
 
     def grade(self, statuses: list, plan: dict) -> tuple[str, int, str]:
         """(grade, planned N, rationale) for one run's per-result statuses."""
-        n, need = hallway.planned_counts(plan)
+        n, need = grades.planned_counts(plan)
         k = statuses.count(PASS)
         usable = type(n) is int and type(need) is int and not isinstance(n, bool)
         planned = n if type(n) is int and not isinstance(n, bool) and n > 0 else len(statuses)
@@ -507,7 +507,7 @@ class Aggregator:
             grade, planned, rationale = self.grade(statuses, plan)
             k = statuses.count(PASS)
             lower, upper = wilson(k, planned)
-            _n, need = hallway.planned_counts(plan)
+            _n, need = grades.planned_counts(plan)
             run = {
                 "capability": members[0]["spec"]["capability"],
                 "spec": dict(spec),

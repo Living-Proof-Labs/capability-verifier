@@ -18,7 +18,7 @@ import sys
 import pytest
 from test_hallway_evidence_2 import FIXTURES, _media_script
 
-from capability_verifier import hallway
+from capability_verifier import grades
 
 V2_2 = "livingproof-hallway-media/2.2.0"
 
@@ -66,8 +66,8 @@ def test_the_workflow_accepts_media_2_2_0_and_reads_index(tmp_path):
 
 
 def test_hallway_py_accepts_media_2_2_0_with_the_index_key():
-    assert V2_2 in hallway.MEDIA_FORMATS
-    assert hallway.media_trial_key(_doc()) == "index"
+    assert V2_2 in grades.MEDIA_FORMATS
+    assert grades.media_trial_key(_doc()) == "index"
 
 
 @pytest.mark.parametrize("version", ["2.3.0", "3.0.0", "2.2.1", "2.10.0"])
@@ -77,8 +77,8 @@ def test_unknown_media_versions_are_still_refused(version, tmp_path):
     done = _run(tmp_path, doc=doc)
     assert done.returncode != 0 and f"/{version}" in done.stderr
     assert "Traceback" not in done.stderr
-    with pytest.raises(hallway.ManifestError, match=version):
-        hallway.media_trial_key(doc)
+    with pytest.raises(grades.ManifestError, match=version):
+        grades.media_trial_key(doc)
 
 
 def test_the_refusal_names_2_2_0_among_the_formats_it_reads(tmp_path):

@@ -187,13 +187,15 @@ EVALUATOR_PIN = re.compile(
 
 
 def test_scenario_package_pin_is_a_released_tag():
-    """The declared pin is a full released vX.Y.Z tag, not a commit or branch."""
+    """The dev-group pin is a full released vX.Y.Z tag, not a commit or branch."""
     text = (Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
-    match = EVALUATOR_PIN.search(text)
-    assert match, "declared evaluator pin must be a full released vX.Y.Z tag"
-    assert match.group("tag") == "v1.5.3"
+    runtime, _, dev = text.partition("[dependency-groups]")
+    assert "livingproof-evaluator-scenario @" not in runtime
+    match = EVALUATOR_PIN.search(dev)
+    assert match, "dev-group evaluator pin must be a full released vX.Y.Z tag"
+    assert match.group("tag") == "v1.9.0"
     assert "9c82a0b" not in text
-    assert importlib.metadata.version("livingproof-evaluator-scenario") == "1.5.3"
+    assert importlib.metadata.version("livingproof-evaluator-scenario") == "1.9.0"
 
 
 LOCK_SOURCE = re.compile(
@@ -222,9 +224,13 @@ def test_scenario_pin_matches_the_lock_and_workflows_have_no_v1_0_0_fallback():
     assert source.group("commit") is not None
 
     metadata = next(item for item in lock["package"] if item["name"] == "capability-verifier")
+    assert not any(
+        item["name"] == "livingproof-evaluator-scenario"
+        for item in metadata["metadata"]["requires-dist"]
+    )
     declared = next(
         item
-        for item in metadata["metadata"]["requires-dist"]
+        for item in metadata["metadata"]["requires-dev"]["dev"]
         if item["name"] == "livingproof-evaluator-scenario"
     )
     declared_source = LOCK_SOURCE.fullmatch(declared["git"])
@@ -235,7 +241,7 @@ def test_scenario_pin_matches_the_lock_and_workflows_have_no_v1_0_0_fallback():
         if not path.is_file() or path.suffix == ".pyc" or "__pycache__" in path.parts:
             continue
         text = path.read_text(encoding="utf-8")
-        # The scenario evaluator is pinned at v1.5.3; workflows must not fall
+        # The scenario evaluator is pinned at v1.9.0 in the dev group; workflows must not fall
         # back to its old v1.0.0. livingproof-evaluator-run's release is v1.0.0.
         for match in re.finditer(r"v1\.0\.0", text):
             window = text[max(0, match.start() - 80) : match.end() + 80]
@@ -252,8 +258,9 @@ def test_two_configurations_keep_their_own_entries_and_grades(tmp_path):
     shutil.copytree(STOCK, stock)
     play_docs = _scenario_documents(playground)
     stock_docs = _scenario_documents(stock)
-    assert play_docs[0]["evaluator"]["version"] == "1.5.3"
-    assert stock_docs[0]["evaluator"]["version"] == "1.5.3"
+    installed = importlib.metadata.version("livingproof-evaluator-scenario")
+    assert play_docs[0]["evaluator"]["version"] == installed
+    assert stock_docs[0]["evaluator"]["version"] == installed
     assert play_docs[0]["evaluator"]["display_name"] == "Scenario"
     assert play_docs[0]["descriptor"]["title"] == "Scenario"
     assert play_docs[0]["descriptor"]["short_title"] == "Scenario"

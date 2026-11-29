@@ -51,7 +51,8 @@ _PROVENANCE_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-
 _PROVENANCE_TAG = re.compile(r"^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$")
 # Longer names first so {result_dir} is not read as {result}.
 _TOKEN = re.compile(
-    r"\{(evidence_manifest|media_dir|result_dir|thresholds|world|identity|result)\}"
+    r"\{(evidence_manifest|media_dir|result_dir|thresholds|world|identity|"
+    r"result|specs_root|worlds_root)\}"
 )
 _RESULT_FORMAT = re.compile(r"^livingproof-evaluator-result/1\.\d+\.\d+$")
 DEFAULT_TIMEOUT = 30 * 60
@@ -726,8 +727,8 @@ def _uses_world(manifest: dict) -> bool:
 
 def _hallway_thresholds(manifest: dict) -> dict:
     """The walk-hallway limits the trial run reads. The caller writes this file."""
-    from capability_verifier.hallway import ManifestError
-    from capability_verifier.hallway import thresholds as hallway_thresholds
+    from capability_verifier.grades import ManifestError
+    from capability_verifier.grades import thresholds as hallway_thresholds
     from capability_verifier.scenario_parameters import ScenarioParameterError
 
     try:
@@ -752,7 +753,7 @@ def _world_file(manifest: dict, destination: Path) -> Path | None:
     """
     if not _uses_world(manifest):
         return None
-    from capability_verifier.hallway import grading_inputs
+    from capability_verifier.grades import grading_inputs
 
     world, _parameters = grading_inputs(manifest)
     if world is None:
@@ -783,6 +784,8 @@ def _scenario_values(
         "thresholds": None,
         "world": None,
         "identity": None,
+        "specs_root": None,
+        "worlds_root": None,
     }
     values.update(extra)
     return values
@@ -849,13 +852,25 @@ def _run_process(
     return _finish(base, code, "failure", _last_line(stderr), out)
 
 
+def _needs_world_file(arguments) -> bool:
+    """True when media arguments still name {world} rather than {worlds_root}."""
+    for item in arguments or []:
+        texts = [item] if isinstance(item, str) else list(item.get("then") or [])
+        for text in texts:
+            if isinstance(text, str) and re.search(r"\{world\}", text):
+                return True
+    return False
+
+
 def _media_ready(descriptor: dict, media_dir: Path | None, world: Path | None) -> bool:
-    return (
-        isinstance(descriptor.get("media"), dict)
-        and media_dir is not None
-        and (media_dir / "media.json").is_file()
-        and world is not None
-    )
+    media = descriptor.get("media")
+    if not isinstance(media, dict):
+        return False
+    if media_dir is None or not (media_dir / "media.json").is_file():
+        return False
+    if _needs_world_file(media.get("arguments")):
+        return world is not None
+    return True
 
 
 def _execute_scenario(
@@ -868,19 +883,19 @@ def _execute_scenario(
     timeout: float,
     run,
     phase: str,
+    specs_root: Path | None = None,
+    worlds_root: Path | None = None,
 ) -> Record:
     """Install and run a scenario descriptor's trial, its media run, or both.
 
     ``{result_dir}`` is the directory that phase writes. The trial directory is
-    ``out/<id>`` and the media directory is ``out/<id>-media``. Walk-hallway has
-    no world document, so the media process is not started. A world-graded
-    scenario is refused: it stays on the existing wrapper.
+    ``out/<id>`` and the media directory is ``out/<id>-media``. A media process
+    that still names ``{world}`` starts only when a world document is present.
+    A descriptor that names ``{worlds_root}`` does not need that file.
     """
     if phase not in PHASES:
         raise Refusal(f"scenario phase {phase!r} is not trial, media, or both")
     manifest = load_object(evidence.read_text(encoding="utf-8"))
-    if _uses_world(manifest):
-        raise Refusal("a world-graded scenario stays on the capability-verifier wrapper")
     descriptor = prepared.document
     _refuse_result_token(descriptor.get("arguments"))
     media = descriptor.get("media")
@@ -905,6 +920,8 @@ def _execute_scenario(
                     evidence,
                     result_dir,
                     thresholds=str(thresholds_path),
+                    specs_root=str(specs_root) if specs_root is not None else None,
+                    worlds_root=str(worlds_root) if worlds_root is not None else None,
                 ),
             ),
         ]
@@ -947,10 +964,12 @@ def _execute_scenario(
                 evidence,
                 media_dir_out,
                 media_dir=str(media_dir),
-                world=str(world),
+                world=str(world) if world is not None else None,
                 identity=(
                     f"git+https://github.com/{prepared.declaration.repository}@{prepared.commit}"
                 ),
+                specs_root=str(specs_root) if specs_root is not None else None,
+                worlds_root=str(worlds_root) if worlds_root is not None else None,
             ),
         ),
     ]
@@ -1007,18 +1026,15 @@ def route_lines(
     run=None,
     injected: dict[str, bytes] | None = None,
 ) -> str:
-    """``declared`` when a scenario line grades walk-hallway, ``wrapper`` when
-    it is world-graded, and ``skip`` when no scenario line is declared.
+    """``declared`` when a scenario line is present, otherwise ``skip``.
 
-    Two ``grading: robot`` lines are refused here, before anything is installed.
+    World-graded scenarios use the same declared loader. Two ``grading: robot``
+    lines are refused here, before anything is installed.
     """
     prepared = prepare(text, fetch=fetch, resolve=resolve, run=run, injected=injected)
-    manifest = load_object(evidence.read_text(encoding="utf-8"))
     if not any(item.document.get("kind") == "scenario" for item in prepared):
         return "skip"
-    if not _uses_world(manifest):
-        return "declared"
-    return "wrapper"
+    return "declared"
 
 
 def run_lines(
@@ -1038,15 +1054,19 @@ def run_lines(
     kind: str | None = None,
     phase: str = "both",
     specs_root: Path | None = None,
+    worlds_root: Path | None = None,
 ) -> list[Record]:
     """Validate, install, and run every selected line. Writes provenance under ``out``.
 
     ``kind`` limits which descriptors are executed. The one-grading check still
     sees the whole list, and it runs before anything is installed.
 
-    ``specs_root`` is the scenario catalog the caller fetched. A scenario run reads
-    its parameter file from there. Without it the file is looked up next to the
-    imported package, which is wrong when the package is a separate checkout.
+    ``specs_root`` and ``worlds_root`` are the catalog checkouts the caller
+    fetched (the same roots ``declared.assess`` already takes). They are
+    substituted for ``{specs_root}`` and ``{worlds_root}``. ``specs_root`` is
+    also the catalog a scenario run reads its parameter file from. Without it
+    the file is looked up next to the imported package, which is wrong when
+    the package is a separate checkout.
     """
     if phase not in PHASES:
         raise Refusal(f"scenario phase {phase!r} is not trial, media, or both")
@@ -1073,6 +1093,8 @@ def run_lines(
                         timeout=timeout,
                         run=run,
                         phase=phase,
+                        specs_root=specs_root,
+                        worlds_root=worlds_root,
                     )
                 )
             continue
@@ -1201,7 +1223,7 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--lines", type=Path, required=True, help="declaration lines")
     route = commands.add_parser(
         "route",
-        help="print declared, wrapper, or skip for a scenario declaration; do not install",
+        help="print declared or skip for a scenario declaration; do not install",
     )
     route.add_argument("--lines", type=Path, required=True, help="declaration lines")
     route.add_argument("--evidence-manifest", type=Path, required=True)
@@ -1235,7 +1257,16 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help=(
             "the scenario catalog the caller fetched (tools/fetch_hallway_specs.py writes "
-            ".specs-hallway); default: next to the imported package"
+            ".specs-hallway); filled as {specs_root} and used to read the parameter "
+            "file. Default: next to the imported package"
+        ),
+    )
+    run.add_argument(
+        "--worlds-root",
+        type=Path,
+        help=(
+            "the worlds catalog the caller fetched (tools/fetch_hallway_specs.py writes "
+            ".worlds); filled as {worlds_root}"
         ),
     )
     run.add_argument("--bundle", type=Path, help="verified bundle manifest to attach results to")
@@ -1272,6 +1303,7 @@ def main(argv: list[str] | None = None) -> int:
             kind=args.kind,
             phase=args.phase,
             specs_root=args.specs_root,
+            worlds_root=args.worlds_root,
         )
     except Refusal as exc:
         print(f"refused: {exc}", file=sys.stderr)

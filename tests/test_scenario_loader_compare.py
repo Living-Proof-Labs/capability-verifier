@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Loader and wrapper scenario verdicts on recorded G1 evidence.
+"""Loader and declared Scenario verdicts on recorded G1 evidence.
 
 The loader reads the committed descriptor
-``Living-Proof-Labs/livingproof-evaluator-scenario@v1.6.0/livingproof-evaluator.json``
+``Living-Proof-Labs/livingproof-evaluator-scenario@v1.9.0/livingproof-evaluator.json``
 and runs the evaluator installed in this environment. A fetch, a tag resolve,
 or a git install fails the test. The scenario catalog still comes from
 ``tools/fetch_hallway_specs.py``; without that checkout the test names the command.
@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
 import shlex
 import shutil
 import subprocess
@@ -24,7 +23,7 @@ from test_evaluators import COMMIT, _no_branch, _plant, _resolve, _schema_fetch
 
 ROOT = Path(__file__).parents[1]
 EVIDENCE = ROOT / "tests" / "fixtures" / "lpv-run-43402628666" / "unitree-g1-stock" / "evidence"
-LINE = "Living-Proof-Labs/livingproof-evaluator-scenario@v1.6.0/livingproof-evaluator.json"
+LINE = "Living-Proof-Labs/livingproof-evaluator-scenario@v1.9.0/livingproof-evaluator.json"
 STAMP_KEYS = {"version", "timestamps", "started_at", "completed_at"}
 
 
@@ -82,42 +81,31 @@ def _grade(tmp_path: Path, monkeypatch) -> dict:
     return bundle
 
 
-def _wrapper(manifest: Path, out: Path) -> None:
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(ROOT / "src")
+def _direct(manifest: Path, out: Path) -> None:
+    """Run the installed Scenario evaluator the same way the old wrapper did."""
+    from capability_verifier.grades import thresholds
+
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = manifest.parent / "direct-thresholds.json"
+    tmp.write_text(json.dumps(thresholds(json.loads(manifest.read_text()))) + "\n")
     done = subprocess.run(
         [
             sys.executable,
-            str(ROOT / "tools" / "run_scenario_evaluator.py"),
+            "-m",
+            "livingproof_evaluator_scenario",
             str(manifest),
+            "--thresholds",
+            str(tmp),
+            "--out",
             str(out),
+            "--started-at",
+            "2026-01-01T00:00:00Z",
+            "--completed-at",
             "2026-01-01T00:00:00Z",
         ],
         check=False,
         capture_output=True,
         text=True,
-        env=env,
-    )
-    assert done.returncode == 0, done.stderr or done.stdout
-
-
-def _wrapper_media(manifest: Path, media: Path, out: Path) -> None:
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(ROOT / "src")
-    done = subprocess.run(
-        [
-            sys.executable,
-            str(ROOT / "tools" / "run_scenario_media.py"),
-            str(manifest),
-            str(media),
-            str(out),
-            "--identity",
-            "git+https://github.com/Living-Proof-Labs/livingproof-evaluator-scenario@v1.6.0",
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
-        env=env,
     )
     assert done.returncode == 0, done.stderr or done.stdout
 
@@ -140,7 +128,7 @@ def _offline(command, **kwargs):
         if "--python" not in argv:
             raise AssertionError(f"unexpected install command: {argv}")
         venv = Path(argv[argv.index("--python") + 1])
-        _plant(venv, "livingproof-evaluator-scenario", "1.5.3", COMMIT)
+        _plant(venv, "livingproof-evaluator-scenario", "1.9.0", COMMIT)
         return subprocess.CompletedProcess(argv, 0, "", "")
     if argv[:1] == ["git"] or argv[:1] == ["uv"]:
         raise AssertionError(f"the compare test contacted the network: {argv}")
@@ -161,8 +149,8 @@ class _LoaderSubprocess:
         return getattr(subprocess, name)
 
 
-def test_the_loader_matches_the_wrapper_on_recorded_g1_evidence(tmp_path, monkeypatch):
-    """G1 still grades FAIL, and the loader's scenario verdicts match the wrapper."""
+def test_the_loader_matches_the_installed_evaluator_on_recorded_g1_evidence(tmp_path, monkeypatch):
+    """G1 still grades FAIL, and the loader's scenario verdicts match the evaluator."""
     from capability_verifier import evaluators
     from capability_verifier.collect import collect
 
@@ -182,15 +170,17 @@ def test_the_loader_matches_the_wrapper_on_recorded_g1_evidence(tmp_path, monkey
         "fetch": _schema_fetch,
         "resolve": _resolve,
         "run": _offline,
-        "injected": {LINE: (ROOT / "tests/fixtures/evaluators/scenario.json").read_bytes()},
+        "injected": {
+            LINE: (ROOT / "tests/fixtures/evaluators/scenario-with-catalog-roots.json").read_bytes()
+        },
     }
 
     bundle = _grade(tmp_path, monkeypatch)
     manifest = tmp_path / "evidence" / "manifest.json"
-    wrapper = tmp_path / "wrapper"
-    _wrapper(manifest, wrapper)
-    wrapper_docs = _documents(wrapper)
-    assert wrapper_docs, "the wrapper wrote no scenario results"
+    direct = tmp_path / "direct"
+    _direct(manifest, direct)
+    direct_docs = _documents(direct)
+    assert direct_docs, "the evaluator wrote no scenario results"
 
     loader = tmp_path / "loader"
     records = run_lines(
@@ -204,14 +194,12 @@ def test_the_loader_matches_the_wrapper_on_recorded_g1_evidence(tmp_path, monkey
     )
     assert records[0].outcome == "result", records[0].note
     loader_docs = _documents(loader)
-    assert set(loader_docs) == set(wrapper_docs)
-    assert loader_docs == wrapper_docs
+    assert set(loader_docs) == set(direct_docs)
+    assert loader_docs == direct_docs
 
     media = tmp_path / "media"
     media.mkdir()
-    wrapper_media = tmp_path / "wrapper-media"
     loader_media = tmp_path / "loader-media"
-    _wrapper_media(manifest, media, wrapper_media)
     media_records = run_lines(
         LINE + "\n",
         evidence=manifest,
@@ -223,13 +211,10 @@ def test_the_loader_matches_the_wrapper_on_recorded_g1_evidence(tmp_path, monkey
         **offline,
     )
     assert media_records[0].outcome == "skipped"
-    assert _documents(wrapper_media) == _documents(loader_media) == {}
+    assert _documents(loader_media) == {}
 
-    wrapper_bundle = json.loads(json.dumps(bundle))
     loader_bundle = json.loads(json.dumps(bundle))
-    collect(wrapper_bundle, wrapper)
     collect(loader_bundle, loader)
     placed = _placed(loader_bundle)
-    assert placed == _placed(wrapper_bundle)
     assert any(entry for entry in placed)
     assert [run["grade"] for run in loader_bundle["assessment"]["runs"]] == ["FAIL"]

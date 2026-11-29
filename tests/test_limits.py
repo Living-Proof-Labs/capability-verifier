@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from capability_verifier import hallway
+from capability_verifier import grades
 
 PLAN = {
     "scenario": "walk-hallway@0.1.0",
@@ -40,7 +40,7 @@ def _manifest(tmp_path, robot="unitree-g1", cls="humanoid", width=0.52, lateral=
     trials = []
     for seed in PLAN["seeds"]:
         o = {
-            "format": hallway.OBSERVATION_FORMAT,
+            "format": grades.OBSERVATION_FORMAT,
             "end": "crossed_exit",
             "duration_s": 12.0,
             "exit_time": 12.0,
@@ -58,7 +58,7 @@ def _manifest(tmp_path, robot="unitree-g1", cls="humanoid", width=0.52, lateral=
             {"seed": seed, "path": p.name, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
         )
     m = {
-        "format": hallway.MANIFEST_FORMAT,
+        "format": grades.MANIFEST_FORMAT,
         "plan": PLAN,
         "robot": {
             "id": robot,
@@ -101,8 +101,8 @@ def test_limits_name_the_width_formula_and_unrounded_value(
     tmp_path, robot, cls, width, limit, clearance
 ):
     m = json.loads(_manifest(tmp_path, robot, cls, width).read_text())
-    lim = hallway.limits(m)
-    th = hallway.thresholds(m)
+    lim = grades.limits(m)
+    th = grades.thresholds(m)
     lat = lim["lateral_limit"]
     assert lat["value"] == limit == th["lateral_limit"]
     assert lat["inputs"]["robot_width"] == width and lat["inputs"]["clear_width"] == 1.5
@@ -116,10 +116,10 @@ def test_limits_name_the_width_formula_and_unrounded_value(
 
 
 def test_verify_result_carries_limits_and_grades_as_before(tmp_path):
-    r = hallway.verify(_manifest(tmp_path, lateral=0.5))  # 0.5 > 0.49: seed 2 fails
+    r = grades.verify(_manifest(tmp_path, lateral=0.5))  # 0.5 > 0.49: seed 2 fails
     assert r["limits"]["lateral_limit"]["value"] == r["thresholds"]["lateral_limit"]
-    assert (r["summary"]["k"], r["summary"]["grade"]) == (2, hallway.FAIL)
-    assert [t["status"] for t in r["trials"]] == [hallway.PASS, hallway.FAIL, hallway.PASS]
+    assert (r["summary"]["k"], r["summary"]["grade"]) == (2, grades.FAIL)
+    assert [t["status"] for t in r["trials"]] == [grades.PASS, grades.FAIL, grades.PASS]
 
 
 @pytest.mark.parametrize("bundle_version", ["1.0.0", "1.1.0"])
@@ -210,4 +210,4 @@ def test_the_locked_catalog_description_reaches_the_bundle(tmp_path, monkeypatch
     source = bundle["description"]["source"]
     assert source == {"path": path, "sha256": lock["files"][path], "commit": lock["commit"]}
     assert bundle["results"][0]["spec"]["commit"] == lock["commit"]
-    assert {r["decision"]["status"] for r in bundle["results"]} == {hallway.PASS}
+    assert {r["decision"]["status"] for r in bundle["results"]} == {grades.PASS}

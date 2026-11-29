@@ -448,7 +448,8 @@ def test_scenario_evaluator_is_a_parallel_job_and_the_report_collects_by_pattern
     scenario = STEPS[STEPS.index("\n  scenario-evaluator:") : STEPS.index("\n  media:")]
     assert "needs: [plan, evidence]" in scenario
     assert "needs: [plan, verify]" not in scenario
-    assert "tools/run_scenario_evaluator.py" in scenario
+    assert "tools/run_scenario_evaluator.py" not in scenario
+    assert "capability_verifier.evaluators run" in scenario
     assert "needs.plan.outputs.verifier-commit" in scenario
     assert "needs.plan.outputs.verifier-image" in scenario
     assert "needs.plan.outputs.evaluator-repository" in scenario
@@ -484,7 +485,7 @@ def _tools_that_read_the_hallway_catalog():
         if (
             ".specs-hallway" in text
             or "load_parameters(" in text
-            or "from capability_verifier.hallway import thresholds" in text
+            or "from capability_verifier.grades import thresholds" in text
             or "grading_inputs" in text
         ):
             found.append(path.name)
@@ -494,15 +495,15 @@ def _tools_that_read_the_hallway_catalog():
 def test_every_job_that_reads_hallway_specs_fetches_them_first():
     """A job that reads the locked catalog fetches it before that read.
 
-    run_scenario_evaluator.py calls hallway.thresholds, which reads
+    The declared loader and verify_hallway.py read
     .specs-hallway/specs/scenarios/walk-hallway/parameters.json.
-    verify_hallway.py reads that same checkout. v1.20.1 runs scenario-evaluator
-    without fetch_hallway_specs.py, so the parameter file is missing.
+    v1.20.1 ran scenario-evaluator without fetch_hallway_specs.py, so the
+    parameter file was missing.
     """
     import yaml
 
     tools = _tools_that_read_the_hallway_catalog()
-    assert "run_scenario_evaluator.py" in tools
+    assert "run_scenario_evaluator.py" not in tools
     assert "verify_hallway.py" in tools
     workflows = Path(__file__).parents[1] / ".github" / "workflows"
     readers = []
@@ -514,7 +515,13 @@ def test_every_job_that_reads_hallway_specs_fetches_them_first():
         for job_id, job in jobs.items():
             steps = job.get("steps") or []
             runs = [step.get("run") if isinstance(step.get("run"), str) else "" for step in steps]
-            reading = [i for i, run in enumerate(runs) if any(name in run for name in tools)]
+            reading = [
+                i
+                for i, run in enumerate(runs)
+                if any(name in run for name in tools)
+                or "capability_verifier.evaluators run" in run
+                or "--specs-root" in run
+            ]
             if not reading:
                 continue
             where = f"{path.name} job {job_id}"
@@ -1653,67 +1660,28 @@ def test_the_plan_refuses_an_evaluator_the_verifier_does_not_resolve(tmp_path):
     assert "the verifier resolves" in done.stderr
 
 
-def test_scenario_evaluator_refuses_a_tag_that_is_not_the_pinned_commit(tmp_path):
+def test_scenario_evaluator_does_not_run_the_lock_pin_or_wrappers(tmp_path):
+    """World-graded scenarios use the declared loader; wrapper mode is refused."""
+    import yaml
+
+    jobs = yaml.safe_load(WORKFLOW)["jobs"]
+    for job in ("scenario-evaluator", "scenario-media"):
+        names = [step.get("name", "") for step in jobs[job]["steps"]]
+        assert not any("locked pin" in name for name in names)
+        script = next(
+            step["run"]
+            for step in jobs[job]["steps"]
+            if "run:" not in step
+            and "run" in step
+            and "evaluators" in step.get("run", "")
+            or "mode=skip" in step.get("run", "")
+        )
+        assert "run_scenario_evaluator.py" not in script
+        assert "run_scenario_media.py" not in script
+        assert "expected declared or skip" in script
+        assert 'mode" = wrapper' not in script
     done, _calls = _run_scenario(
-        tmp_path / "tag",
-        tag=_PIN_TAG,
-        commit=_PIN_COMMIT,
-        installed_tag=_PIN_TAG,
-        installed_commit=_PIN_COMMIT,
-        git_commit="b" * 40,
-        checkout=True,
-    )
-    assert done.returncode != 0, done.stdout + done.stderr
-    assert "not the locked commit" in done.stderr
-
-
-def test_scenario_evaluator_refuses_a_pin_with_no_tag(tmp_path):
-    done, _calls = _run_scenario(
-        tmp_path / "notag",
-        tag="",
-        commit=_PIN_COMMIT,
-        installed_tag=_PIN_TAG,
-        installed_commit=_PIN_COMMIT,
-        git_commit=_PIN_COMMIT,
-        checkout=True,
-    )
-    assert done.returncode != 0, done.stdout + done.stderr
-    assert "tag is required" in done.stderr
-
-
-def test_scenario_evaluator_refuses_an_installed_pin_that_differs(tmp_path):
-    done, _calls = _run_scenario(
-        tmp_path / "installed",
-        tag=_PIN_TAG,
-        commit=_PIN_COMMIT,
-        installed_tag=_PIN_TAG,
-        installed_commit="a" * 40,
-        git_commit=_PIN_COMMIT,
-        checkout=True,
-    )
-    assert done.returncode != 0, done.stdout + done.stderr
-    assert "the verifier resolves" in done.stderr
-
-
-def test_scenario_evaluator_rejects_a_site_packages_import(tmp_path):
-    """A stale copy in the verifier environment must not run when the checkout is missing it."""
-    done, _calls = _run_scenario(
-        tmp_path / "stale",
-        tag=_PIN_TAG,
-        commit=_PIN_COMMIT,
-        installed_tag=_PIN_TAG,
-        installed_commit=_PIN_COMMIT,
-        git_commit=_PIN_COMMIT,
-        checkout=False,
-    )
-    assert done.returncode != 0, done.stdout + done.stderr
-    assert "not evaluator/src" in done.stderr
-
-
-def test_scenario_evaluator_imports_the_checkout_and_its_own_dependencies(tmp_path):
-    """The import is evaluator/src, and dependencies come from that checkout's install."""
-    done, calls = _run_scenario(
-        tmp_path / "checkout",
+        tmp_path / "wrapper-mode",
         tag=_PIN_TAG,
         commit=_PIN_COMMIT,
         installed_tag=_PIN_TAG,
@@ -1721,47 +1689,9 @@ def test_scenario_evaluator_imports_the_checkout_and_its_own_dependencies(tmp_pa
         git_commit=_PIN_COMMIT,
         checkout=True,
     )
-    assert done.returncode == 0, done.stderr
-    assert "package-marker checkout" in done.stdout
-    assert "dependency-marker evaluator-deps" in done.stdout
-    assert "package " + str(tmp_path / "checkout" / "evaluator" / "src") in done.stdout
-    assert "sync --locked --directory evaluator" in calls
-
-
-def test_scenario_evaluator_fetches_the_locked_tag_before_the_build(tmp_path):
-    """#125: the tag is fetched into the checkout, checked, and only then built."""
-    done, calls = _run_scenario(
-        tmp_path / "release",
-        tag=_PIN_TAG,
-        commit=_PIN_COMMIT,
-        installed_tag=_PIN_TAG,
-        installed_commit=_PIN_COMMIT,
-        git_commit=_PIN_COMMIT,
-        checkout=True,
-    )
-    assert done.returncode == 0, done.stderr
-    fetch = f"git -C evaluator fetch -q --no-tags --depth=1 origin +refs/tags/{_PIN_TAG}"
-    lines = calls.splitlines()
-    [fetched] = [i for i, line in enumerate(lines) if line.startswith(fetch)]
-    [synced] = [i for i, line in enumerate(lines) if "sync --locked --directory evaluator" in line]
-    assert fetched < synced
-
-
-def test_scenario_evaluator_refuses_a_build_that_reports_a_dev_version(tmp_path):
-    """#125: a checkout that still builds as 0.1.dev1 does not write results."""
-    done, _calls = _run_scenario(
-        tmp_path / "dev",
-        tag=_PIN_TAG,
-        commit=_PIN_COMMIT,
-        installed_tag=_PIN_TAG,
-        installed_commit=_PIN_COMMIT,
-        git_commit=_PIN_COMMIT,
-        checkout=True,
-        built_version="0.1.dev1",
-    )
-    assert done.returncode != 0, done.stdout
-    assert f"reports 0.1.dev1, not the locked {_PIN_TAG}" in done.stderr
-    assert "package-marker" not in done.stdout
+    # _run_scenario historically stubbed route=wrapper; that mode is now refused.
+    assert done.returncode != 0
+    assert "expected declared or skip" in (done.stderr or "") + (done.stdout or "")
 
 
 def test_there_is_no_hardcoded_integrity_job():

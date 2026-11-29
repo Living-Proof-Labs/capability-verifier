@@ -10,7 +10,7 @@ import pytest
 from test_hallway import FAILING, PLAN, TH, observation
 from test_hallway import _manifest as _write_manifest
 
-from capability_verifier import evaluate, hallway
+from capability_verifier import evaluate, grades
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = {
@@ -67,7 +67,7 @@ def result(rid="r1", obs=None, plan=PLAN, run_id="run-1", **provenance):
 def test_hallway_evaluator_matches_assess_trial():
     for obs in [observation(), *FAILING.values(), {"format": "other"}]:
         mine = evaluate.HallwayEvaluator().assess(obs, TH, "e", seed=3)
-        assert mine == hallway.assess_trial(obs, TH, "e", seed=3)["assessments"]
+        assert mine == grades.assess_trial(obs, TH, "e", seed=3)["assessments"]
 
 
 def test_policy_pass_fail_and_incomplete_evidence():
@@ -88,7 +88,7 @@ def test_policy_pass_fail_and_incomplete_evidence():
 
 
 def _f(check, t, **extra):
-    return hallway.failure(check, 1.0, 0.5, "m", t, 4, **extra)
+    return grades.failure(check, 1.0, 0.5, "m", t, 4, **extra)
 
 
 def test_primary_failure_follows_the_category_precedence_not_the_clock():
@@ -278,12 +278,12 @@ def test_bundle_1_0_0_is_unchanged_and_1_1_0_carries_the_assessment(tmp_path, mo
     stripped = copy.deepcopy(b)
     for r in stripped["results"]:
         decision = r.pop("decision")
-        assert decision["policy"] == hallway.POLICY
+        assert decision["policy"] == grades.POLICY
     stripped["schema_version"] = "1.0.0"
     assert stripped == a
     assert assessment["format"] == evaluate.FORMAT
-    assert assessment["policy"] == hallway.POLICY
-    assert assessment["aggregation"] == hallway.AGGREGATION
+    assert assessment["policy"] == grades.POLICY
+    assert assessment["aggregation"] == grades.AGGREGATION
     [run] = assessment["runs"]
     summary = old["summary"]
     assert (run["k"], run["n"], run["required_passes"], run["grade"]) == (

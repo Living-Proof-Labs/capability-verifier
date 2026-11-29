@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from capability_verifier import hallway
+from capability_verifier import grades
 
 ROOT = Path(__file__).parents[1]
 RUN = ROOT / "tests" / "fixtures" / "corner" / "g1-stock"
@@ -36,7 +36,7 @@ def _never_turned(tmp_path):
     trial = run / manifest["trials"]["results"][0]["path"]
     observation = json.loads(trial.read_text())
     corner = next(
-        p for p in hallway.world_document(manifest["world"])["places"] if p["name"] == "corner"
+        p for p in grades.world_document(manifest["world"])["places"] if p["name"] == "corner"
     )
     xs = [v[0] for v in corner["polygon"]] if "polygon" in corner else [-0.75, 0.75]
     ys = [v[1] for v in corner["polygon"]] if "polygon" in corner else [-0.75, 0.75]
@@ -56,19 +56,19 @@ def test_a_run_that_never_turns_exports_a_fail_bundle(tmp_path, monkeypatch, bun
     monkeypatch.setenv("LIVINGPROOF_VERIFIER_VERSION", "1.4.2")
     monkeypatch.setenv("SOURCE_COMMIT", "0" * 40)
     manifest = _never_turned(tmp_path)
-    assert hallway.verify(manifest)["summary"]["grade"] == hallway.FAIL
+    assert grades.verify(manifest)["summary"]["grade"] == grades.FAIL
     bundle = _export(manifest, tmp_path / "verified", bundle_version)
     [result] = bundle["results"]
     assert result["spec"]["capability"] == "walk-corner"
     if bundle_version == "1.1.0":
-        assert result["decision"]["status"] == hallway.FAIL
+        assert result["decision"]["status"] == grades.FAIL
         assert [f["check"] for f in result["decision"]["failures"]] == ["corner-turned"]
 
 
 def _assessment(**extra):
     f = {"check": "corner-turned", "observed": None, "limit": None, "unit": "s"}
     f.update(t=None, seed=1, **extra)
-    a = {"id": "x", "evaluator": f["check"], "status": hallway.FAIL}
+    a = {"id": "x", "evaluator": f["check"], "status": grades.FAIL}
     a["provenance"] = {"details": {"failures": [f]}}
     return a
 

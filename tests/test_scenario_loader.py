@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A declared scenario evaluator runs through the loader (va#54 slice 3c).
+"""A declared scenario evaluator runs through the loader (cv#292).
 
-Walk-hallway only. A world-graded scenario keeps the existing wrapper.
+World-graded scenarios use the same declared loader.
 """
 
 from __future__ import annotations
@@ -212,7 +212,7 @@ def test_walk_hallway_starts_no_media_process(tmp_path):
     assert not any(command[:1] == ["uv"] for command in calls)
 
 
-def test_route_selects_the_loader_only_for_walk_hallway(tmp_path):
+def test_route_selects_the_loader_for_hallway_and_world_graded(tmp_path):
     hallway = _manifest(tmp_path / "hallway.json", HALLWAY)
     corner = _manifest(tmp_path / "corner.json", CORNER)
     common = {
@@ -222,7 +222,7 @@ def test_route_selects_the_loader_only_for_walk_hallway(tmp_path):
         "injected": {LINE_A: SCENARIO.read_bytes()},
     }
     assert route_lines(LINE_A + "\n", hallway, **common) == "declared"
-    assert route_lines(LINE_A + "\n", corner, **common) == "wrapper"
+    assert route_lines(LINE_A + "\n", corner, **common) == "declared"
     integrity = (ROOT / "tests/fixtures/evaluators/run-integrity.json").read_bytes()
     integrity_line = "acme/widgets@v1.2.3/integrity.json"
     assert (
@@ -361,28 +361,25 @@ def _assert_split(log: str, mode: str, phase: str, tool: str) -> None:
     if mode == "declared":
         assert loader, log
         assert not hardcoded, log
-    elif mode == "wrapper":
-        assert hardcoded, log
-        assert not loader, log
     else:
         assert not loader, log
         assert not hardcoded, log
 
 
 def test_a_declared_scenario_does_not_also_run_the_hardcoded_trial(tmp_path):
-    """The trial step runs the loader or the wrapper, not both."""
+    """The trial step runs the loader, not a wrapper tool."""
     script = _script("scenario-evaluator", "Scenario evaluator, one result file per trial")
-    for mode in ("declared", "wrapper"):
+    for mode in ("declared",):
         done, log = _run_step(script, mode, tmp_path / mode)
         assert done.returncode == 0, done.stderr or done.stdout
         _assert_split(log, mode, "trial", "run_scenario_evaluator.py")
 
 
-SCENARIO_LINE = "Living-Proof-Labs/livingproof-evaluator-scenario@v1.6.0/livingproof-evaluator.json"
-SCENARIO_COMMIT = "5eb435ac42d121708e668ceb049abfd2519b42ab"
+SCENARIO_LINE = "Living-Proof-Labs/livingproof-evaluator-scenario@v1.9.0/livingproof-evaluator.json"
+SCENARIO_COMMIT = "869d2506bae08fc5345ee1d0a1d7c8241670a8d9"
 
 
-def test_the_scenario_declaration_line_is_the_v1_6_0_release():
+def test_the_scenario_declaration_line_is_the_v1_9_0_release():
     """Changing the scenario declaration line fails this test."""
     import urllib.request
 
@@ -395,7 +392,7 @@ def test_the_scenario_declaration_line_is_the_v1_6_0_release():
         assert SCENARIO_LINE in path.read_text(encoding="utf-8"), path
     for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         assert SCENARIO_LINE not in path.read_text(encoding="utf-8"), path
-    assert resolve_tag("Living-Proof-Labs/livingproof-evaluator-scenario", "v1.6.0") == (
+    assert resolve_tag("Living-Proof-Labs/livingproof-evaluator-scenario", "v1.9.0") == (
         SCENARIO_COMMIT
     )
     url = (
@@ -404,13 +401,16 @@ def test_the_scenario_declaration_line_is_the_v1_6_0_release():
     )
     with urllib.request.urlopen(url, timeout=60) as response:
         released = response.read()
-    assert released == (ROOT / "tests/fixtures/evaluators/scenario.json").read_bytes()
+    assert (
+        released
+        == (ROOT / "tests/fixtures/evaluators/scenario-with-catalog-roots.json").read_bytes()
+    )
 
 
 def test_a_declared_scenario_does_not_also_run_the_hardcoded_media_job(tmp_path):
-    """The media step runs the loader or the wrapper, not both."""
+    """The media step runs the loader, not a wrapper tool."""
     script = _script("scenario-media", "Scenario evaluator on the recordings")
-    for mode in ("declared", "wrapper"):
+    for mode in ("declared",):
         done, log = _run_step(script, mode, tmp_path / mode)
         assert done.returncode == 0, done.stderr or done.stdout
         _assert_split(log, mode, "media", "run_scenario_media.py")
@@ -455,13 +455,13 @@ def test_a_failing_route_runs_neither_tool(tmp_path):
 
 
 def test_an_unknown_route_mode_fails_both_steps(tmp_path):
-    """Any exit-0 output other than declared, wrapper, or skip used to run the wrapper."""
+    """Any exit-0 output other than declared or skip fails both steps."""
     for index, mode in enumerate(("", "garbage", "declared ")):
         for job, name, tool in _STEPS:
             script = _script(job, name)
             done, log = _run_step(script, mode, tmp_path / f"{job}-{index}")
             assert done.returncode != 0, (job, mode, done.stderr)
-            assert "expected declared, wrapper, or skip" in done.stderr
+            assert "expected declared or skip" in done.stderr
             assert not _tools_ran(log, tool), log
 
 

@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from pytest_bdd import given, parsers, scenario, then, when
 
-from capability_verifier import hallway
+from capability_verifier import grades
 
 FEATURE = (
     Path(__file__).resolve().parents[1]
@@ -35,7 +35,7 @@ PLAN = {
 
 def observation(**changes):
     o = {
-        "format": hallway.OBSERVATION_FORMAT,
+        "format": grades.OBSERVATION_FORMAT,
         "end": "crossed_exit",
         "duration_s": 12.0,
         "exit_time": 12.0,
@@ -107,7 +107,7 @@ def resolved(ctx):
         "world": {"clear_width": 1.4, "route_length": 11.0},
         "plan": PLAN,
     }
-    ctx["th"] = hallway.thresholds(manifest)
+    ctx["th"] = grades.thresholds(manifest)
     assert ctx["th"] == {
         "time_limit": 49.0,
         "lateral_limit": 0.49,
@@ -120,8 +120,8 @@ def resolved(ctx):
 @when(parsers.parse('evaluator "{evaluator}" assesses observation "{name}"'))
 def assess(ctx, evaluator, name):
     ctx["evaluator"], ctx["name"] = evaluator, name
-    ctx["pass"] = hallway.EVALUATE[evaluator](ctx["passing"], ctx["th"], "t")
-    ctx["fail"] = hallway.EVALUATE[evaluator](FAILING[name], ctx["th"], "t", 7)
+    ctx["pass"] = grades.EVALUATE[evaluator](ctx["passing"], ctx["th"], "t")
+    ctx["fail"] = grades.EVALUATE[evaluator](FAILING[name], ctx["th"], "t", 7)
 
 
 @then(
@@ -130,8 +130,8 @@ def assess(ctx, evaluator, name):
     )
 )
 def is_fail(ctx):
-    assert ctx["pass"]["status"] == hallway.PASS, ctx["pass"]
-    assert ctx["fail"]["status"] == hallway.FAIL, ctx["fail"]
+    assert ctx["pass"]["status"] == grades.PASS, ctx["pass"]
+    assert ctx["fail"]["status"] == grades.FAIL, ctx["fail"]
     assert ctx["fail"]["assessor"]["type"] == "deterministic"
 
 
@@ -143,9 +143,7 @@ def missing(ctx):
             del o[ctx["name"]]
         else:
             o[ctx["name"]] = bad
-        assert (
-            hallway.EVALUATE[ctx["evaluator"]](o, ctx["th"], "t")["status"] == hallway.INSUFFICIENT
-        )
+        assert grades.EVALUATE[ctx["evaluator"]](o, ctx["th"], "t")["status"] == grades.INSUFFICIENT
 
 
 @then("the rationale names the check, the time and the margin")
@@ -183,25 +181,25 @@ def four(ctx):
 
 @when('policy "all-required-v1" is applied')
 def apply_policy(ctx):
-    ctx["pass"] = hallway.assess_trial(ctx["passing"], TH, "t")
-    ctx["fail"] = hallway.assess_trial(FAILING["max_abs_lateral"], TH, "t")
+    ctx["pass"] = grades.assess_trial(ctx["passing"], TH, "t")
+    ctx["fail"] = grades.assess_trial(FAILING["max_abs_lateral"], TH, "t")
     broken = FAILING["wall_contacts"] | {"min_base_height": None}
-    ctx["fail_and_missing"] = hallway.assess_trial(broken, TH, "t")
-    ctx["missing"] = hallway.assess_trial(observation(min_base_height=None), TH, "t")
+    ctx["fail_and_missing"] = grades.assess_trial(broken, TH, "t")
+    ctx["missing"] = grades.assess_trial(observation(min_base_height=None), TH, "t")
 
 
 @then("any FAIL makes the trial FAIL even when another observation is missing")
 def any_fail(ctx):
-    assert ctx["pass"]["status"] == hallway.PASS
+    assert ctx["pass"]["status"] == grades.PASS
     assert len(ctx["pass"]["assessments"]) == 4
-    assert ctx["fail"]["status"] == ctx["fail_and_missing"]["status"] == hallway.FAIL
+    assert ctx["fail"]["status"] == ctx["fail_and_missing"]["status"] == grades.FAIL
 
 
 @then("the missing observation is still reported as a test-system ERROR on the trial")
 def any_missing(ctx):
     statuses = [item["status"] for item in ctx["fail_and_missing"]["assessments"]]
-    assert hallway.INSUFFICIENT in statuses
-    assert ctx["missing"]["status"] == hallway.INSUFFICIENT
+    assert grades.INSUFFICIENT in statuses
+    assert ctx["missing"]["status"] == grades.INSUFFICIENT
 
 
 @given(parsers.parse("a walk-hallway run of {trials:d} identical trials at the nominal start"))
@@ -226,9 +224,9 @@ def trial_errors(ctx, errors):
 def grade_policy(ctx):
     run = ctx["run"]
     statuses = (
-        [hallway.PASS] * run["passed"]
-        + [hallway.FAIL] * run["failed"]
-        + [hallway.INSUFFICIENT] * run["errors"]
+        [grades.PASS] * run["passed"]
+        + [grades.FAIL] * run["failed"]
+        + [grades.INSUFFICIENT] * run["errors"]
     )
     plan = {
         **PLAN,
@@ -236,7 +234,7 @@ def grade_policy(ctx):
         "seeds": list(range(1, run["trials"] + 1)),
         "required_passes": run["trials"],
     }
-    ctx["agg"] = hallway.aggregate([{"status": status} for status in statuses], plan)
+    ctx["agg"] = grades.aggregate([{"status": status} for status in statuses], plan)
 
 
 @then(parsers.parse("the run grade is {grade}"))
@@ -247,21 +245,21 @@ def run_grade(ctx, grade):
 @then("each ERROR is reported on the job and on the trial and is never a robot grade")
 def error_is_not_a_robot_grade(ctx):
     if ctx["run"]["errors"] and ctx["run"]["failed"] == 0:
-        assert ctx["agg"]["grade"] != hallway.FAIL
+        assert ctx["agg"]["grade"] != grades.FAIL
 
 
 @then("if no trial completes the run is not evaluated and the grade is INSUFFICIENT_EVIDENCE")
 def none_completed(ctx):
     run = ctx["run"]
     if run["passed"] == 0 and run["failed"] == 0:
-        assert ctx["agg"]["grade"] == hallway.INSUFFICIENT
+        assert ctx["agg"]["grade"] == grades.INSUFFICIENT
 
 
 def test_insufficient_evidence_blocks_a_pass_it_could_change():
     """Not in the catalog's Examples: 17 PASS + 1 INSUFFICIENT + 2 FAIL of 20 (needs 18)."""
-    ok = {"status": hallway.PASS}
-    unsure = [ok] * 17 + [{"status": hallway.INSUFFICIENT}] + [{"status": hallway.FAIL}] * 2
-    assert hallway.aggregate(unsure, PLAN)["grade"] == hallway.INSUFFICIENT
+    ok = {"status": grades.PASS}
+    unsure = [ok] * 17 + [{"status": grades.INSUFFICIENT}] + [{"status": grades.FAIL}] * 2
+    assert grades.aggregate(unsure, PLAN)["grade"] == grades.INSUFFICIENT
 
 
 def _manifest(tmp_path, plan=PLAN, failing_seed=None):
@@ -274,7 +272,7 @@ def _manifest(tmp_path, plan=PLAN, failing_seed=None):
             {"seed": seed, "path": p.name, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
         )
     m = {
-        "format": hallway.MANIFEST_FORMAT,
+        "format": grades.MANIFEST_FORMAT,
         "plan": plan,
         "robot": {
             "id": "unitree-g1",
@@ -303,17 +301,17 @@ def _manifest(tmp_path, plan=PLAN, failing_seed=None):
 
 def test_plan_comes_from_evidence(tmp_path):
     plan = dict(PLAN, trials=3, seeds=[4, 5, 6], required_passes=3)
-    r = hallway.verify(_manifest(tmp_path, plan, failing_seed=5))
+    r = grades.verify(_manifest(tmp_path, plan, failing_seed=5))
     assert [t["seed"] for t in r["trials"]] == [4, 5, 6]
-    assert r["summary"]["k"] == 2 and r["summary"]["grade"] == hallway.FAIL
+    assert r["summary"]["k"] == 2 and r["summary"]["grade"] == grades.FAIL
     assert r["thresholds"]["time_limit"] == 27.0
 
 
 def test_tampered_evidence_is_insufficient(tmp_path):
     path = _manifest(tmp_path)
     (tmp_path / "trial-03.json").write_text("{}")
-    r = hallway.verify(path)
-    assert r["trials"][2]["status"] == hallway.INSUFFICIENT
+    r = grades.verify(path)
+    assert r["trials"][2]["status"] == grades.INSUFFICIENT
 
 
 def test_plan_mismatch_is_rejected(tmp_path):
@@ -321,31 +319,31 @@ def test_plan_mismatch_is_rejected(tmp_path):
     m = json.loads(path.read_text())
     m["plan"] = dict(PLAN, seeds=list(range(2, 22)))
     path.write_text(json.dumps(m))
-    with pytest.raises(hallway.ManifestError, match="do not match plan.seeds"):
-        hallway.verify(path)
+    with pytest.raises(grades.ManifestError, match="do not match plan.seeds"):
+        grades.verify(path)
 
 
 def test_recorded_human_assessment_is_judged_by_the_same_policy():
-    human = hallway.assessment(
-        "hallway-review", hallway.FAIL, "operator saw a stumble at 8.0 s", "t", assessor="human"
+    human = grades.assessment(
+        "hallway-review", grades.FAIL, "operator saw a stumble at 8.0 s", "t", assessor="human"
     )
-    r = hallway.assess_trial(observation(), TH, "t", recorded=[human])
-    assert r["status"] == hallway.FAIL and r["assessments"][-1]["assessor"]["type"] == "human"
-    r = hallway.assess_trial(observation(), TH, "t", required_assessors=["hallway-review"])
-    assert r["status"] == hallway.INSUFFICIENT
+    r = grades.assess_trial(observation(), TH, "t", recorded=[human])
+    assert r["status"] == grades.FAIL and r["assessments"][-1]["assessor"]["type"] == "human"
+    r = grades.assess_trial(observation(), TH, "t", required_assessors=["hallway-review"])
+    assert r["status"] == grades.INSUFFICIENT
     with pytest.raises(ValueError):
-        hallway.assess_trial(observation(), TH, "t", recorded=[copy.deepcopy(r["assessments"][0])])
+        grades.assess_trial(observation(), TH, "t", recorded=[copy.deepcopy(r["assessments"][0])])
 
 
 def test_lengths_never_read_as_equal():
     o = observation(max_abs_lateral={"value": 0.4904, "time": 9.2})
-    a = hallway.lateral_limit(o, TH, "t", 17)
+    a = grades.lateral_limit(o, TH, "t", 17)
     assert a["rationale"] == "lateral 0.4904 m > 0.4900 m at 9.20 s (seed 17)"
     assert a["details"]["failures"][0]["observed"] == 0.4904
 
 
 def test_failures_are_collected_per_trial_and_run(tmp_path):
-    r = hallway.verify(_manifest(tmp_path, failing_seed=7))
+    r = grades.verify(_manifest(tmp_path, failing_seed=7))
     assert r["failures"] == [
         {
             "check": "hallway-lateral-limit",
@@ -378,8 +376,8 @@ def test_malformed_manifest_names_the_field(tmp_path, drop, field):
         node = node[key]
     del node[drop[-1]]
     path.write_text(json.dumps(m))
-    with pytest.raises(hallway.ManifestError, match=rf"'{re.escape(field)}' is missing"):
-        hallway.verify(path)
+    with pytest.raises(grades.ManifestError, match=rf"'{re.escape(field)}' is missing"):
+        grades.verify(path)
 
 
 def test_mistyped_manifest_field_is_named(tmp_path):
@@ -387,8 +385,8 @@ def test_mistyped_manifest_field_is_named(tmp_path):
     m = json.loads(path.read_text())
     m["plan"]["trials"] = "20"
     path.write_text(json.dumps(m))
-    with pytest.raises(hallway.ManifestError, match="'plan.trials' has the wrong type"):
-        hallway.verify(path)
+    with pytest.raises(grades.ManifestError, match="'plan.trials' has the wrong type"):
+        grades.verify(path)
 
 
 def _tool():
@@ -410,7 +408,7 @@ def test_export_writes_nothing_when_the_manifest_is_malformed(tmp_path, monkeypa
     del m["plan"]
     path.write_text(json.dumps(m))
     out = tmp_path / "verified"
-    with pytest.raises(hallway.ManifestError, match="'plan' is missing"):
+    with pytest.raises(grades.ManifestError, match="'plan' is missing"):
         _tool().export(path, out, prototype=True)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["evidence"]  # no out, no staging
 
@@ -431,10 +429,10 @@ def test_export_moves_a_complete_bundle_into_place(tmp_path, monkeypatch):
 
 def test_missing_trials_use_the_planned_n():
     """Same rule as the capability report: N and Wilson come from the plan."""
-    trials = [{"status": hallway.PASS}] * 18
-    s = hallway.aggregate(trials, PLAN)
-    assert (s["k"], s["n"], s["grade"]) == (18, 20, hallway.INSUFFICIENT)
-    assert s["wilson95"] == hallway.wilson(18, 20) == [0.6990, 0.9721]
+    trials = [{"status": grades.PASS}] * 18
+    s = grades.aggregate(trials, PLAN)
+    assert (s["k"], s["n"], s["grade"]) == (18, 20, grades.INSUFFICIENT)
+    assert s["wilson95"] == grades.wilson(18, 20) == [0.6990, 0.9721]
 
 
 def _cli(tmp_path, manifest, out, version, commit="0" * 40, *args):
@@ -545,8 +543,8 @@ def test_bad_evidence_is_a_manifest_error_with_no_traceback(tmp_path, break_it, 
     src.mkdir()
     manifest = _manifest(src)
     break_it(manifest)
-    with pytest.raises(hallway.ManifestError, match=message):
-        hallway.verify(manifest)
+    with pytest.raises(grades.ManifestError, match=message):
+        grades.verify(manifest)
     out = tmp_path / "out"
     r = _cli(tmp_path, manifest, out, "1.4.2")
     assert r.returncode != 0
@@ -582,8 +580,8 @@ def test_world_or_scenario_mismatch_ends_on_one_line(tmp_path, mutate, message):
     document = json.loads(manifest.read_text())
     mutate(document)
     manifest.write_text(json.dumps(document))
-    with pytest.raises(hallway.ManifestError, match=re.escape(message)):
-        hallway.verify(manifest)
+    with pytest.raises(grades.ManifestError, match=re.escape(message)):
+        grades.verify(manifest)
     out = tmp_path / "out"
     completed = _cli(tmp_path, manifest, out, "1.4.2")
     assert completed.returncode != 0
@@ -604,7 +602,7 @@ def test_sigterm_removes_the_staging_folder(tmp_path, monkeypatch):
     def killed(*args, **kwargs):
         os.kill(os.getpid(), signal.SIGTERM)
 
-    monkeypatch.setattr(tool.hallway, "verify", killed)
+    monkeypatch.setattr(tool.grades, "verify", killed)
     with pytest.raises(SystemExit) as err:
         tool.export(manifest, tmp_path / "out")
     assert err.value.code == 128 + signal.SIGTERM
@@ -652,16 +650,16 @@ def _hallway_manifest(tmp_path, width, met, detail):
 
 def test_an_unmet_precondition_is_unsupported_not_pass(tmp_path):
     path = _hallway_manifest(tmp_path, 1.41, False, "1.41 + 2 x 0.05 > 1.5")
-    r = hallway.verify(path)
+    r = grades.verify(path)
     s = r["summary"]
-    assert s["grade"] == hallway.UNSUPPORTED
+    assert s["grade"] == grades.UNSUPPORTED
     reason = (
         "precondition fits_width unmet: "
         "1.41 + 2 x 0.05 = 1.510 m > 1.5 m (recomputed by the verifier)"
     )
     assert s["reason"] == reason
     assert r["trials"] == [] and s["k"] == 0
-    assert hallway.summary_lines(r) == [f"UNSUPPORTED: {reason} (no trials assessed)"]
+    assert grades.summary_lines(r) == [f"UNSUPPORTED: {reason} (no trials assessed)"]
 
 
 def test_an_unmet_precondition_is_unsupported_with_zero_trials(tmp_path):
@@ -669,7 +667,7 @@ def test_an_unmet_precondition_is_unsupported_with_zero_trials(tmp_path):
     m = json.loads(path.read_text())
     m["trials"] = []
     path.write_text(json.dumps(m))
-    assert hallway.verify(path)["summary"]["grade"] == hallway.UNSUPPORTED
+    assert grades.verify(path)["summary"]["grade"] == grades.UNSUPPORTED
 
 
 def test_an_optional_unmet_precondition_keeps_the_grade(tmp_path):
@@ -677,13 +675,13 @@ def test_an_optional_unmet_precondition_keeps_the_grade(tmp_path):
     m = json.loads(path.read_text())
     m["preconditions"].append({"name": "nice_to_have", "met": False, "required": False})
     path.write_text(json.dumps(m))
-    assert hallway.verify(path)["summary"]["grade"] == hallway.PASS
+    assert grades.verify(path)["summary"]["grade"] == grades.PASS
 
 
 def test_the_exact_fit_boundary_keeps_its_normal_assessment(tmp_path):
     path = _hallway_manifest(tmp_path, 1.40, True, "1.40 + 2 x 0.05 = 1.5")
-    s = hallway.verify(path)["summary"]
-    assert (s["grade"], s["k"], s["n"]) == (hallway.PASS, 20, 20)
+    s = grades.verify(path)["summary"]
+    assert (s["grade"], s["k"], s["n"]) == (grades.PASS, 20, 20)
 
 
 @pytest.mark.parametrize(
@@ -709,8 +707,8 @@ def test_missing_or_malformed_preconditions_are_an_error(tmp_path, preconditions
     else:
         m["preconditions"] = preconditions
     path.write_text(json.dumps(m))
-    with pytest.raises(hallway.ManifestError, match=message):
-        hallway.verify(path)
+    with pytest.raises(grades.ManifestError, match=message):
+        grades.verify(path)
 
 
 def test_export_writes_no_bundle_for_an_unsupported_run(tmp_path, monkeypatch):
@@ -721,7 +719,7 @@ def test_export_writes_no_bundle_for_an_unsupported_run(tmp_path, monkeypatch):
     path = _hallway_manifest(src, 1.41, False, "1.41 + 2 x 0.05 > 1.5")
     out = tmp_path / "verified"
     result = _tool().export(path, out, prototype=True)
-    assert result["summary"]["grade"] == hallway.UNSUPPORTED
+    assert result["summary"]["grade"] == grades.UNSUPPORTED
     assert "fits_width" in result["summary"]["reason"]
     assert not (out / "bundle").exists()
     report = (out / "reports" / "report.txt").read_text()
@@ -732,19 +730,19 @@ def test_export_writes_no_bundle_for_an_unsupported_run(tmp_path, monkeypatch):
 def test_fits_width_is_recomputed_not_trusted(tmp_path):
     """Width 1.41 in a 1.5 m hall needs 1.51 m: UNSUPPORTED even when the manifest says met."""
     path = _hallway_manifest(tmp_path, 1.41, True, "claims to fit")
-    s = hallway.verify(path)["summary"]
-    assert s["grade"] == hallway.UNSUPPORTED
+    s = grades.verify(path)["summary"]
+    assert s["grade"] == grades.UNSUPPORTED
     assert s["reason"].startswith("precondition fits_width unmet: 1.41 + 2 x 0.05 = 1.510 m")
 
 
 def test_fits_width_recomputed_when_absent_or_declared_unmet(tmp_path):
     path = _hallway_manifest(tmp_path, 1.40, False, "says it does not fit")
-    assert hallway.verify(path)["summary"]["grade"] == hallway.PASS  # exact fit: 1.50 <= 1.5
+    assert grades.verify(path)["summary"]["grade"] == grades.PASS  # exact fit: 1.50 <= 1.5
     m = json.loads(path.read_text())
     m["robot"]["profile"]["dimensions"]["width"] = 1.41
     m["preconditions"] = [{"name": "configuration_offered", "met": True}]
     path.write_text(json.dumps(m))
-    assert hallway.verify(path)["summary"]["grade"] == hallway.UNSUPPORTED
+    assert grades.verify(path)["summary"]["grade"] == grades.UNSUPPORTED
 
 
 @pytest.mark.parametrize(
@@ -760,19 +758,19 @@ def test_fits_width_recomputed_when_absent_or_declared_unmet(tmp_path):
 def test_fits_width_compares_whole_millimetres(width, cls, clear, met):
     m = {"robot": {"profile": {"class": cls, "dimensions": {"width": width}}}}
     m["world"] = {"clear_width": clear}
-    assert hallway.fits_width(m)["met"] is met
+    assert grades.fits_width(m)["met"] is met
 
 
 def test_fits_width_one_centimetre_grid_matches_integer_rule():
     from decimal import Decimal
 
-    for cls, clearance in hallway.clearance_table().items():
+    for cls, clearance in grades.clearance_table().items():
         for w in range(30, 150):
             for c in range(w - 5, w + 30):
                 m = {"robot": {"profile": {"class": cls, "dimensions": {"width": w / 100}}}}
                 m["world"] = {"clear_width": c / 100}
                 exact = Decimal(w) / 100 + 2 * Decimal(str(clearance)) <= Decimal(c) / 100
-                assert hallway.fits_width(m)["met"] is exact, (w, cls, c)
+                assert grades.fits_width(m)["met"] is exact, (w, cls, c)
 
 
 def test_fits_width_needs_a_known_robot_class(tmp_path):
@@ -780,18 +778,18 @@ def test_fits_width_needs_a_known_robot_class(tmp_path):
     m = json.loads(path.read_text())
     del m["robot"]["profile"]["class"]
     path.write_text(json.dumps(m))
-    with pytest.raises(hallway.ManifestError, match="robot.profile.class"):
-        hallway.verify(path)
+    with pytest.raises(grades.ManifestError, match="robot.profile.class"):
+        grades.verify(path)
 
 
-@pytest.mark.parametrize("name", hallway.SPEC_PRECONDITIONS)
+@pytest.mark.parametrize("name", grades.SPEC_PRECONDITIONS)
 def test_a_spec_precondition_cannot_be_made_optional(tmp_path, name):
     path = _hallway_manifest(tmp_path, 0.5, True, "")
     m = json.loads(path.read_text())
     m["preconditions"].append({"name": name, "met": False, "required": False})
     path.write_text(json.dumps(m))
-    with pytest.raises(hallway.ManifestError, match=f"specification requires {name}"):
-        hallway.verify(path)
+    with pytest.raises(grades.ManifestError, match=f"specification requires {name}"):
+        grades.verify(path)
 
 
 def _drop(src, seeds):
@@ -815,7 +813,7 @@ def test_export_keeps_missing_observations_as_insufficient_evidence(
     out = tmp_path / "verified"
     result = _tool().export(path, out, prototype=True, bundle_version=bundle_version)
     s = result["summary"]
-    assert (s["k"], s["n"], s["grade"]) == (17, 20, hallway.INSUFFICIENT)
+    assert (s["k"], s["n"], s["grade"]) == (17, 20, grades.INSUFFICIENT)
     gone = [f"stock-seed-{n}" for n in (18, 19, 20)]
     assert result["missing_evidence"] == gone
     bundle = json.loads((out / "bundle" / "manifest.json").read_text())
@@ -829,10 +827,10 @@ def test_export_keeps_missing_observations_as_insufficient_evidence(
         on_disk = (out / "bundle" / r["evidence"][0]["path"]).is_file()
         assert on_disk == (seed < 18)
         if seed >= 18:
-            assert r["original_result"]["status"] == hallway.INSUFFICIENT
+            assert r["original_result"]["status"] == grades.INSUFFICIENT
     if bundle_version == "1.1.0":
         decided = {r["original_result"]["seed"]: r["decision"]["status"] for r in bundle["results"]}
-        assert {decided[n] for n in (18, 19, 20)} == {hallway.INSUFFICIENT}
+        assert {decided[n] for n in (18, 19, 20)} == {grades.INSUFFICIENT}
         assert [run["n"] for run in bundle["assessment"]["runs"]] == [20]
 
 
@@ -855,7 +853,7 @@ def test_export_tells_a_changed_observation_from_a_missing_one(
     five = next(r for r in bundle["results"] if r["original_result"]["seed"] == 5)
     assert five["evidence"][0]["sha256"] == recorded
     assert (out / "bundle" / five["evidence"][0]["path"]).read_text() == "{}"
-    assert five["original_result"]["status"] == hallway.INSUFFICIENT
+    assert five["original_result"]["status"] == grades.INSUFFICIENT
 
 
 @pytest.mark.parametrize("bundle_version", ["1.0.0", "1.1.0"])
@@ -870,7 +868,7 @@ def test_export_with_missing_observations_still_refuses_a_malformed_manifest(
     m = json.loads(path.read_text())
     m["trials"] = m["trials"][:-1]  # a dropped trial is not a missing observation
     path.write_text(json.dumps(m))
-    with pytest.raises(hallway.ManifestError, match="do not match plan.seeds"):
+    with pytest.raises(grades.ManifestError, match="do not match plan.seeds"):
         _tool().export(path, tmp_path / "verified", prototype=True, bundle_version=bundle_version)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["evidence"]
 
@@ -891,18 +889,18 @@ def test_complete_export_carries_no_missing_evidence(tmp_path, monkeypatch, bund
 
 def test_seeded_k_of_n_output_matches_main_24c531b(tmp_path):
     """A 20-seed 1.0.0 run is still k of N with the Wilson range, unchanged from main."""
-    result = hallway.verify(_manifest(tmp_path, failing_seed=7))
+    result = grades.verify(_manifest(tmp_path, failing_seed=7))
     summary = result["summary"]
     assert summary["aggregation"] == {"id": "k-of-n-wilson95", "version": "1.0.0"}
     assert (summary["k"], summary["n"], summary["required_passes"], summary["grade"]) == (
         19,
         20,
         18,
-        hallway.PASS,
+        grades.PASS,
     )
     assert summary["wilson95"] == [0.7639, 0.9911]
     assert "reproducibility" not in summary
-    assert hallway.summary_lines(result) == [
+    assert grades.summary_lines(result) == [
         "19/20 trials PASS (needs 18), Wilson 95% [0.7639, 0.9911]: PASS",
         "  seed  7 FAIL: lateral 0.62 m > 0.49 m at 10.10 s (seed 7)",
     ]
@@ -927,49 +925,49 @@ def _left(via="wall-right", time=7.34, y=-0.6146):
 
 
 def test_a_left_hallway_end_fails_the_exit_and_the_trial():
-    trial = hallway.assess_trial(_left(), TH, "t")
+    trial = grades.assess_trial(_left(), TH, "t")
     exit_ = _by_evaluator(trial)["hallway-exit-reached"]
-    assert exit_["status"] == hallway.FAIL
+    assert exit_["status"] == grades.FAIL
     assert "wall-right" in exit_["rationale"]
-    assert trial["status"] == hallway.FAIL
+    assert trial["status"] == grades.FAIL
 
 
 def test_a_left_hallway_end_with_an_exit_time_is_insufficient_not_a_pass():
     o = _left()
     o["exit_time"] = 7.34
-    assert hallway.exit_reached(o, TH, "t")["status"] == hallway.INSUFFICIENT
+    assert grades.exit_reached(o, TH, "t")["status"] == grades.INSUFFICIENT
     o = _left()
     del o["left_hallway"]
-    assert hallway.exit_reached(o, TH, "t")["status"] == hallway.INSUFFICIENT
+    assert grades.exit_reached(o, TH, "t")["status"] == grades.INSUFFICIENT
 
 
-@pytest.mark.parametrize("fmt", [V1, hallway.OBSERVATION_FORMAT])
+@pytest.mark.parametrize("fmt", [V1, grades.OBSERVATION_FORMAT])
 def test_an_exit_outside_the_segment_fails(fmt):
     samples = [[0.0, -2.5, 0.0, 0.75, 0.3], [12.0, 3.0, -1.78, 0.74, -0.2]]
     o = observation(
         format=fmt, trace={"columns": ["t", "x", "y", "z", "wall_distance"], "samples": samples}
     )
-    a = hallway.exit_reached(o, TH, "t")
-    assert a["status"] == hallway.FAIL
+    a = grades.exit_reached(o, TH, "t")
+    assert a["status"] == grades.FAIL
     assert a["details"]["failures"][0]["via"] == "exit-outside-segment"
 
 
 def test_an_exit_whose_crossing_point_is_unreadable_is_insufficient():
     o = observation(trace=None)
-    assert hallway.exit_reached(o, TH, "t")["status"] == hallway.INSUFFICIENT
+    assert grades.exit_reached(o, TH, "t")["status"] == grades.INSUFFICIENT
     o = observation(end="time_limit")  # exit_time set but the trial did not cross the exit
-    assert hallway.exit_reached(o, TH, "t")["status"] == hallway.INSUFFICIENT
+    assert grades.exit_reached(o, TH, "t")["status"] == grades.INSUFFICIENT
     o = observation(end="exit")  # not an end either format reports
-    assert hallway.exit_reached(o, TH, "t")["status"] == hallway.INSUFFICIENT
+    assert grades.exit_reached(o, TH, "t")["status"] == grades.INSUFFICIENT
     o = _left()
     o["format"] = V1  # 1.0.0 never ends left_hallway
-    assert hallway.exit_reached(o, TH, "t")["status"] == hallway.INSUFFICIENT
+    assert grades.exit_reached(o, TH, "t")["status"] == grades.INSUFFICIENT
 
 
-@pytest.mark.parametrize("fmt", [V1, hallway.OBSERVATION_FORMAT])
+@pytest.mark.parametrize("fmt", [V1, grades.OBSERVATION_FORMAT])
 def test_both_formats_are_read_and_an_inside_exit_still_passes(fmt):
-    trial = hallway.assess_trial(observation(format=fmt), TH, "t")
-    assert trial["status"] == hallway.PASS
+    trial = grades.assess_trial(observation(format=fmt), TH, "t")
+    assert trial["status"] == grades.PASS
 
 
 @pytest.mark.parametrize(
@@ -979,18 +977,18 @@ def test_unknown_observation_formats_are_refused(fmt):
     from capability_verifier.evaluate import HallwayEvaluator
 
     o = observation(format=fmt)
-    trial = hallway.assess_trial(o, TH, "t")
-    assert trial["status"] == hallway.INSUFFICIENT
-    assert {a["status"] for a in trial["assessments"]} == {hallway.INSUFFICIENT}
-    assert {a["status"] for a in HallwayEvaluator().assess(o, TH, "t")} == {hallway.INSUFFICIENT}
+    trial = grades.assess_trial(o, TH, "t")
+    assert trial["status"] == grades.INSUFFICIENT
+    assert {a["status"] for a in trial["assessments"]} == {grades.INSUFFICIENT}
+    assert {a["status"] for a in HallwayEvaluator().assess(o, TH, "t")} == {grades.INSUFFICIENT}
 
 
-@pytest.mark.parametrize("fmt", [V1, hallway.OBSERVATION_FORMAT])
+@pytest.mark.parametrize("fmt", [V1, grades.OBSERVATION_FORMAT])
 def test_touching_a_wall_still_fails(fmt):
     touch = [{"wall": "wall-left", "start": 10.5, "end": 10.7, "depth": 0.001}]
-    trial = hallway.assess_trial(observation(format=fmt, wall_contacts=touch), TH, "t")
-    assert _by_evaluator(trial)["hallway-wall-contact"]["status"] == hallway.FAIL
-    assert trial["status"] == hallway.FAIL
+    trial = grades.assess_trial(observation(format=fmt, wall_contacts=touch), TH, "t")
+    assert _by_evaluator(trial)["hallway-wall-contact"]["status"] == grades.FAIL
+    assert trial["status"] == grades.FAIL
 
 
 def test_t1_still_fails_under_both_formats():
@@ -1018,10 +1016,10 @@ def test_t1_still_fails_under_both_formats():
         },
     )
     for o in (before, after):
-        trial = _by_evaluator(hallway.assess_trial(o, TH, "t"))
+        trial = _by_evaluator(grades.assess_trial(o, TH, "t"))
         for name in ("hallway-exit-reached", "hallway-lateral-limit", "hallway-wall-contact"):
-            assert trial[name]["status"] == hallway.FAIL, name
-    assert hallway.assess_trial(before, TH, "t")["status"] == hallway.FAIL
+            assert trial[name]["status"] == grades.FAIL, name
+    assert grades.assess_trial(before, TH, "t")["status"] == grades.FAIL
 
 
 def _exit_failure_manifest(tmp_path):
@@ -1097,7 +1095,7 @@ def test_structured_failures_still_reject_malformed_optional_keys(bad):
 
     f = {"check": "hallway-exit-reached", "observed": None, "limit": 27.0, "unit": "s"}
     f.update(t=1.0, seed=1, **bad)
-    a = {"id": "x", "evaluator": f["check"], "status": hallway.FAIL}
+    a = {"id": "x", "evaluator": f["check"], "status": grades.FAIL}
     a["provenance"] = {"details": {"failures": [f]}}
     with pytest.raises(ValueError):
         structured_failures(a)
@@ -1108,9 +1106,9 @@ def test_a_left_hallway_without_a_usable_via_is_insufficient(via):
     """#38 review: an empty or missing via grades INSUFFICIENT, not an unexportable FAIL."""
     o = _left()
     o["left_hallway"]["via"] = via
-    assert hallway.exit_reached(o, TH, "t")["status"] == hallway.INSUFFICIENT
+    assert grades.exit_reached(o, TH, "t")["status"] == grades.INSUFFICIENT
     del o["left_hallway"]["via"]
-    assert hallway.exit_reached(o, TH, "t")["status"] == hallway.INSUFFICIENT
+    assert grades.exit_reached(o, TH, "t")["status"] == grades.INSUFFICIENT
 
 
 def test_an_empty_via_exports_as_insufficient_through_the_cli(tmp_path):
@@ -1129,5 +1127,5 @@ def test_an_empty_via_exports_as_insufficient_through_the_cli(tmp_path):
     assert run.returncode == 0, run.stderr
     report = json.loads((out / "verification.json").read_text())
     seven = next(r for r in report["trials"] if r.get("seed") == 7)
-    assert seven["status"] == hallway.INSUFFICIENT
+    assert seven["status"] == grades.INSUFFICIENT
     assert _exit_failures(out) == {3: "exit-outside-segment"}

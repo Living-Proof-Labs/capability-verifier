@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from capability_verifier import evaluate, hallway
+from capability_verifier import evaluate, grades
 from capability_verifier.scenario_parameters import load_parameters
 
 ROOT = Path(__file__).parents[1]
@@ -55,16 +55,16 @@ def test_the_check_list_is_walk_corners_parameter_file():
     manifest = json.loads((CORNER / "g1-stock" / "manifest.json").read_text())
     document = load_parameters(manifest)
     assert [c["evaluator"] for c in document["checks"]] == CORNER_CHECKS
-    assert hallway.scenario_evaluators(manifest) == tuple(CORNER_CHECKS)
+    assert grades.scenario_evaluators(manifest) == tuple(CORNER_CHECKS)
 
 
 @pytest.mark.parametrize("run", RUNS)
 def test_released_corner_runs_pass_every_walk_corner_check(run):
-    result = hallway.verify(CORNER / run / "manifest.json")
-    assert result["summary"]["grade"] == hallway.PASS
+    result = grades.verify(CORNER / run / "manifest.json")
+    assert result["summary"]["grade"] == grades.PASS
     [trial] = result["trials"]
     assert [a["evaluator"] for a in trial["assessments"]] == CORNER_CHECKS
-    assert {a["status"] for a in trial["assessments"]} == {hallway.PASS}
+    assert {a["status"] for a in trial["assessments"]} == {grades.PASS}
     turned = trial["assessments"][1]
     assert turned["rationale"].startswith("passed through corner before the exit")
     assert turned["details"]["threshold"] == ["corner"]
@@ -73,7 +73,7 @@ def test_released_corner_runs_pass_every_walk_corner_check(run):
 def test_corner_limits_use_the_parameter_file_speed():
     manifest = json.loads((CORNER / "g1-stock" / "manifest.json").read_text())
     assert "command_speed" not in manifest["plan"]
-    result = hallway.verify(CORNER / "g1-stock" / "manifest.json")
+    result = grades.verify(CORNER / "g1-stock" / "manifest.json")
     assert result["thresholds"]["time_limit"] == 27.0  # 2 * 5.5 / 0.5 + 5
     assert result["limits"]["time_limit"]["inputs"] == {"route_length": 5.5, "command_speed": 0.5}
 
@@ -92,12 +92,12 @@ def test_corner_never_entered_fails_corner_turned(tmp_path):
     trial_path.write_text(json.dumps(observation))
     manifest["trials"]["results"][0]["sha256"] = _sha(trial_path)
     path.write_text(json.dumps(manifest))
-    result = hallway.verify(path)
-    assert result["summary"]["grade"] == hallway.FAIL
+    result = grades.verify(path)
+    assert result["summary"]["grade"] == grades.FAIL
     turned = next(
         a for a in result["trials"][0]["assessments"] if a["evaluator"] == "corner-turned"
     )
-    assert turned["status"] == hallway.FAIL
+    assert turned["status"] == grades.FAIL
     assert turned["rationale"].startswith("did not pass through corner in order before the exit")
 
 
@@ -107,35 +107,50 @@ def test_a_world_other_than_the_locked_release_is_refused(tmp_path):
     assert manifest["lock"]["content"]["world"]["sha256"] == CORNER_WORLD_SHA256
     manifest["lock"]["content"]["world"]["sha256"] = "0" * 64
     path.write_text(json.dumps(manifest))
-    with pytest.raises(hallway.ManifestError, match="world"):
-        hallway.verify(path)
+    with pytest.raises(grades.ManifestError, match="world"):
+        grades.verify(path)
 
 
 def test_the_corner_world_comes_from_the_locked_worlds_release():
     lock = json.loads((ROOT / "worlds.lock.json").read_text())
     assert lock["files"]["worlds/hallway-corner/0.1.0/world.json"] == CORNER_WORLD_SHA256
-    world = hallway.world_document({"id": "hallway-corner", "version": "0.1.0"})
+    world = grades.world_document({"id": "hallway-corner", "version": "0.1.0"})
     assert {p["name"] for p in world["places"]} >= {"route-centreline", "exit", "corner"}
 
 
 def test_unsupported_corner_evidence_stays_unsupported():
-    result = hallway.verify(CORNER / "unsupported" / "manifest.json")
-    assert result["summary"]["grade"] == hallway.UNSUPPORTED
+    result = grades.verify(CORNER / "unsupported" / "manifest.json")
+    assert result["summary"]["grade"] == grades.UNSUPPORTED
     assert result["trials"] == []
 
 
 def test_scenario_evaluator_writes_corner_results(tmp_path):
+    from capability_verifier.grades import thresholds
+
     out = tmp_path / "evaluator"
+    manifest = CORNER / "t1-stock" / "manifest.json"
+    limits = tmp_path / "thresholds.json"
+    limits.write_text(json.dumps(thresholds(json.loads(manifest.read_text()))) + "\n")
     run = subprocess.run(
         [
             sys.executable,
-            "tools/run_scenario_evaluator.py",
-            str(CORNER / "t1-stock" / "manifest.json"),
+            "-m",
+            "livingproof_evaluator_scenario",
+            str(manifest),
+            "--thresholds",
+            str(limits),
+            "--out",
             str(out),
+            "--specs-root",
+            str(ROOT / ".specs-hallway"),
+            "--worlds-root",
+            str(ROOT / ".worlds"),
+            "--started-at",
+            "2026-11-16T00:00:00Z",
+            "--completed-at",
             "2026-11-16T00:00:00Z",
         ],
         cwd=ROOT,
-        env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin"},
         capture_output=True,
         text=True,
         check=False,
@@ -165,8 +180,8 @@ def test_corner_bundle_names_walk_corner_and_passes(tmp_path, monkeypatch, bundl
     assert source["path"] == "specs/scenarios/walk-corner/description.json"
     assert bundle["description"]["scenario"] == {"id": "walk-corner", "revision": "0.1.0"}
     if bundle_version == "1.1.0":
-        assert result["decision"]["status"] == hallway.PASS
-        assert bundle["assessment"]["runs"][0]["grade"] == hallway.PASS
+        assert result["decision"]["status"] == grades.PASS
+        assert bundle["assessment"]["runs"][0]["grade"] == grades.PASS
         worst = {w["check"]: w for w in bundle["assessment"]["runs"][0]["worst"]}
         assert set(worst) == set(CORNER_CHECKS) - {"corner-turned"}
         assert worst["corner-exit-reached"]["observed"] == 11.98
@@ -203,4 +218,4 @@ def test_required_evaluators_come_from_the_scenario_parameter_file():
     spec = {"capability": "walk-corner", "revision": "0.1.0"}
     assert evaluate.required_evaluators(spec) == tuple(CORNER_CHECKS)
     hallway_spec = {"capability": "walk-hallway", "revision": "0.1.0"}
-    assert evaluate.required_evaluators(hallway_spec) == hallway.EVALUATORS
+    assert evaluate.required_evaluators(hallway_spec) == grades.EVALUATORS

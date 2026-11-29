@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Scenario-neutral verifier: tag pin, wrapper, frozen formats, stored-run replay."""
+"""Scenario-neutral verifier: tag pin, frozen formats, stored-run replay."""
 
 import hashlib
 import importlib.util
@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from capability_verifier import definition as d
-from capability_verifier import evaluate, hallway
+from capability_verifier import evaluate, grades
 from capability_verifier.specs_ref import SPECS_TAG, catalog_reference_ok
 
 ROOT = Path(__file__).parents[1]
@@ -52,10 +52,12 @@ def test_catalog_reference_is_the_tag_not_the_commit():
 
 def test_released_pins_are_tags():
     project = (ROOT / "pyproject.toml").read_text()
+    runtime, _, dev = project.partition("[dependency-groups]")
     assert (
         "livingproof-evaluator-scenario @ git+https://github.com/Living-Proof-Labs/"
-        "livingproof-evaluator-scenario.git@v1.5.3"
-    ) in project
+        "livingproof-evaluator-scenario.git@v1.9.0"
+    ) in dev
+    assert "livingproof-evaluator-scenario @" not in runtime
     assert (
         "livingproof-scenario-parameters @ git+https://github.com/Living-Proof-Labs/"
         "robot-capability-specs@v2.3.0#subdirectory=python"
@@ -116,7 +118,7 @@ def test_limits_and_replay_match_the_stored_run():
     for definition in DEFINITIONS:
         evidence = FIXTURES / definition / "evidence" / "manifest.json"
         stored = json.loads((FIXTURES / definition / "verification.json").read_text())
-        got = hallway.verify(evidence)
+        got = grades.verify(evidence)
         assert json.dumps(got["limits"], indent=2) == json.dumps(stored["limits"], indent=2)
         assert got["thresholds"] == stored["thresholds"]
         assert [trial["status"] for trial in got["trials"]] == [
@@ -145,7 +147,7 @@ def test_stored_verification_bytes_match_except_the_v1_19_0_summary():
         raw = (FIXTURES / definition / "verification.json").read_text()
         stored = json.loads(raw)
         assert json.dumps(stored, indent=2) + "\n" == raw
-        got = hallway.verify(evidence)
+        got = grades.verify(evidence)
         assert json.dumps({**stored, "limits": got["limits"]}, indent=2) + "\n" == raw
         assert set(got) == set(stored)
         changed = sorted(key for key in stored if got[key] != stored[key])
