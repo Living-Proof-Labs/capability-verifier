@@ -22,6 +22,7 @@ GATE_NEEDS = [
     "scenario-e2e-plan",
     "scenario-e2e",
     "scenario-e2e-check",
+    "wheel-install",
 ]
 # Jobs that deliberately sit outside the gate: they run only after a merge to main.
 OUTSIDE_GATE = [
