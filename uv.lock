@@ -3,7 +3,10 @@ revision = 5
 requires-python = "==3.12.*"
 
 [manifest]
-overrides = [{ name = "livingproof-scenario-parameters", git = "https://github.com/Living-Proof-Labs/robot-capability-specs?subdirectory=python&rev=v2.3.0" }]
+overrides = [
+    { name = "jsonschema", specifier = "==4.26.0" },
+    { name = "livingproof-scenario-parameters", git = "https://github.com/Living-Proof-Labs/robot-capability-specs?subdirectory=python&rev=v2.3.0" },
+]
 
 [[package]]
 name = "absl-py"
@@ -59,7 +62,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "cmarkgfm", specifier = "==2025.10.22" },
-    { name = "livingproof-capability-report", url = "https://github.com/Living-Proof-Labs/livingproof-capability-report/releases/download/v3.5.0/livingproof_capability_report-3.5.0-py3-none-any.whl" },
+    { name = "livingproof-capability-report", url = "https://github.com/Living-Proof-Labs/livingproof-capability-report/releases/download/v3.26.1/livingproof_capability_report-3.26.1-py3-none-any.whl" },
     { name = "livingproof-common", url = "https://github.com/Living-Proof-Labs/livingproof-common/releases/download/v1.0.0/livingproof_common-1.0.0-py3-none-any.whl" },
     { name = "playwright", specifier = "==1.64.1" },
     { name = "pytest", specifier = "==8.4.2" },
@@ -93,11 +96,11 @@ wheels = [
 
 [[package]]
 name = "click"
-version = "8.5.0"
+version = "8.5.1"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/c7/0e/7fa0ef50764b67090eca4114772a2abf8b6148198475e54c660b97caeee6/click-8.5.0.tar.gz", hash = "sha256:ba0d2089de75ea0310e2dde03160e6ca10009947fb95a182f9b54021bb272e34", size = 382235, upload-time = "2026-08-26T13:33:14.56Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/45/37/edbf1b0707709013c0cf2e8317e03d97ed29bf4cac709fe328904ae92a38/click-8.5.1.tar.gz", hash = "sha256:9bbfada76703fd1d784b83eea012e3e8c6a001a876543ef104fa56aaaeb072b4", size = 399151, upload-time = "2026-11-06T17:37:01.021Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/58/50/6c0d534c5f134586a8e1ba4e330569e32f057e33372ae556463212fb4cd3/click-8.5.0-py3-none-any.whl", hash = "sha256:255bc9599cf7748b4b1a446ccc735421bd08a2ae529a8b88597d3de5664ee360", size = 125251, upload-time = "2026-08-26T13:33:12.928Z" },
+    { url = "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl", hash = "sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37", size = 126163, upload-time = "2026-11-06T17:36:59.287Z" },
 ]
 
 [[package]]
@@ -272,8 +275,8 @@ wheels = [
 
 [[package]]
 name = "livingproof-capability-report"
-version = "3.5.0"
-source = { url = "https://github.com/Living-Proof-Labs/livingproof-capability-report/releases/download/v3.5.0/livingproof_capability_report-3.5.0-py3-none-any.whl" }
+version = "3.26.1"
+source = { url = "https://github.com/Living-Proof-Labs/livingproof-capability-report/releases/download/v3.26.1/livingproof_capability_report-3.26.1-py3-none-any.whl" }
 dependencies = [
     { name = "click" },
     { name = "defusedxml" },
@@ -281,14 +284,14 @@ dependencies = [
     { name = "livingproof-common" },
 ]
 wheels = [
-    { url = "https://github.com/Living-Proof-Labs/livingproof-capability-report/releases/download/v3.5.0/livingproof_capability_report-3.5.0-py3-none-any.whl", hash = "sha256:addcc2c8048fe5bd932a83bb697168ea405a88cedc53fe810f81982d144a6c16" },
+    { url = "https://github.com/Living-Proof-Labs/livingproof-capability-report/releases/download/v3.26.1/livingproof_capability_report-3.26.1-py3-none-any.whl", hash = "sha256:b1f0e7a9d52d1dd7e86e3d0f07c660d0f5a71db0adb185ad4047f06be549219e" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "click", specifier = ">=8.1,<9" },
-    { name = "defusedxml", specifier = ">=0.7.1,<1" },
-    { name = "jsonschema", specifier = ">=4.10,<5" },
+    { name = "click", specifier = "==8.5.1" },
+    { name = "defusedxml", specifier = "==0.7.1" },
+    { name = "jsonschema", specifier = "==4.25.1" },
     { name = "livingproof-common", specifier = "==1.0.0" },
 ]
 
