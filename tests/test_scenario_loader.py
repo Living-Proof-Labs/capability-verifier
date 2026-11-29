@@ -234,7 +234,7 @@ def test_route_selects_the_loader_only_for_walk_hallway(tmp_path):
             run=_no_branch,
             injected={integrity_line: integrity},
         )
-        == "wrapper"
+        == "skip"
     )
 
 
@@ -361,9 +361,12 @@ def _assert_split(log: str, mode: str, phase: str, tool: str) -> None:
     if mode == "declared":
         assert loader, log
         assert not hardcoded, log
-    else:
+    elif mode == "wrapper":
         assert hardcoded, log
         assert not loader, log
+    else:
+        assert not loader, log
+        assert not hardcoded, log
 
 
 def test_a_declared_scenario_does_not_also_run_the_hardcoded_trial(tmp_path):
@@ -452,14 +455,38 @@ def test_a_failing_route_runs_neither_tool(tmp_path):
 
 
 def test_an_unknown_route_mode_fails_both_steps(tmp_path):
-    """Any exit-0 output other than declared or wrapper used to run the wrapper."""
+    """Any exit-0 output other than declared, wrapper, or skip used to run the wrapper."""
     for index, mode in enumerate(("", "garbage", "declared ")):
         for job, name, tool in _STEPS:
             script = _script(job, name)
             done, log = _run_step(script, mode, tmp_path / f"{job}-{index}")
             assert done.returncode != 0, (job, mode, done.stderr)
-            assert "expected declared or wrapper" in done.stderr
+            assert "expected declared, wrapper, or skip" in done.stderr
             assert not _tools_ran(log, tool), log
+
+
+def test_a_skip_route_runs_neither_tool(tmp_path):
+    """route=skip (no Scenario line, or an empty evaluators input) writes no card."""
+    for job, name, tool in _STEPS:
+        script = _script(job, name)
+        done, log = _run_step(script, "skip", tmp_path / f"skip-{job}")
+        assert done.returncode == 0, done.stderr or done.stdout
+        assert not _tools_ran(log, tool), log
+
+
+def test_empty_evaluators_does_not_call_route_or_run_a_tool(tmp_path):
+    """The default is skip: an empty evaluators input must not fall back to wrapper."""
+    for job, name, tool in _STEPS:
+        script = _script(job, name)
+        done, log = _run_step(
+            script,
+            "wrapper",
+            tmp_path / f"empty-{job}",
+            evaluators="",
+        )
+        assert done.returncode == 0, done.stderr or done.stdout
+        assert "capability_verifier.evaluators route" not in log
+        assert not _tools_ran(log, tool), log
 
 
 def test_a_bad_evaluators_input_fails_both_steps_with_a_clear_error(tmp_path):

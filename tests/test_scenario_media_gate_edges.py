@@ -97,15 +97,11 @@ def test_only_the_known_jobs_and_steps_gate_on_evaluator_commit():
         ("scenario.yml", f"job scenario-evaluator, step {source}"): either,
         ("scenario.yml", f"job scenario-media, step {pin}"): pin_only,
         ("scenario.yml", f"job scenario-media, step {source}"): either,
-        ("scenario.yml", "job scenario-media"): (
-            "${{ !cancelled() && needs.evidence.result == 'success' && "
-            "(needs.plan.outputs.evaluator-commit != '' || inputs.evaluators != '') }}"
-        ),
     }
 
 
-def test_route_sends_a_declaration_without_a_scenario_line_to_the_wrapper(tmp_path, monkeypatch):
-    """Premise of the next test: a caller that declares only Run Integrity routes to wrapper."""
+def test_route_skips_a_declaration_without_a_scenario_line(tmp_path, monkeypatch):
+    """A caller that declares only Run Integrity must not get a Scenario card."""
     from types import SimpleNamespace
 
     from capability_verifier import evaluators
@@ -114,11 +110,11 @@ def test_route_sends_a_declaration_without_a_scenario_line_to_the_wrapper(tmp_pa
     monkeypatch.setattr(evaluators, "prepare", lambda *args, **kwargs: prepared)
     manifest = tmp_path / "manifest.json"
     manifest.write_text("{}\n", encoding="utf-8")
-    assert evaluators.route_lines(RUN_INTEGRITY, manifest) == "wrapper"
+    assert evaluators.route_lines(RUN_INTEGRITY, manifest) == "skip"
 
 
-def test_a_declaration_without_a_scenario_line_and_without_a_pin_does_not_fail_media(tmp_path):
-    """The evidence manifest has no world document, so there is no media to lose."""
+def test_a_declaration_without_a_scenario_line_does_not_run_media(tmp_path):
+    """Integrity-only must skip the media wrapper, even with no lock pin."""
     script = _script("scenario-media", "Scenario evaluator on the recordings")
     work = tmp_path / "integrity-only"
     done, log = _run_step(
@@ -131,6 +127,6 @@ def test_a_declaration_without_a_scenario_line_and_without_a_pin_does_not_fail_m
     )
     assert done.returncode == 0, done.stderr or done.stdout
     assert "run_scenario_media.py" not in log
+    assert "capability_verifier.evaluators run" not in log
     notes = list((work / "evaluator-results").rglob("NO-MEDIA-RESULTS.txt"))
-    assert notes, "wrapper media with no world document must write a note for the upload"
-    assert "no world document" in notes[0].read_text(encoding="utf-8")
+    assert not notes, "integrity-only must not take the wrapper no-world path"

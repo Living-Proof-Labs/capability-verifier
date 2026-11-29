@@ -3,8 +3,9 @@
 
 Per evaluator, the collector prints how many result documents it appended to
 this configuration's bundle and how many it skipped because their trial is not
-in this bundle (another configuration). A bundle with trials and no appended
-result fails and names the artifact pattern it expected. Skipped results alone
+in this bundle (another configuration). A bundle with trials and trial-result files that
+did not append fails and names the artifact pattern it expected. An empty
+download, or only run-level results, passes. Skipped results alone
 do not fail a run that also appended some, and a bundle with no trials (a
 "not supported" run) has nothing to append and passes.
 """
@@ -79,13 +80,15 @@ def test_nothing_appended_for_this_configuration_fails_and_names_the_pattern(
     assert manifest.read_text(encoding="utf-8") == original
 
 
-def test_an_empty_download_fails_too(tmp_path, capsys, monkeypatch):
+def test_an_empty_download_is_ok_when_no_trial_results_were_present(tmp_path, capsys, monkeypatch):
+    """No evaluators, or only run-level ones, must not fail collection (#292)."""
     monkeypatch.setenv("EVALUATOR_RESULTS_PATTERN", PATTERN)
-    args, manifest, original = _layout(tmp_path, ["playground-seed-01"], [])
-    assert main(args) == 1
+    args, manifest, _original = _layout(tmp_path, ["playground-seed-01"], [])
+    assert main(args) == 0
     captured = capsys.readouterr()
-    assert PATTERN in captured.err and "no evaluator result was appended" in captured.err
-    assert manifest.read_text(encoding="utf-8") == original
+    assert "no evaluator result was appended" not in captured.err
+    stored = json.loads(manifest.read_text(encoding="utf-8"))
+    assert stored["results"][0].get("evaluator_results") in (None, [])
 
 
 def test_a_bundle_with_no_trials_has_nothing_to_append(tmp_path, capsys, monkeypatch):
