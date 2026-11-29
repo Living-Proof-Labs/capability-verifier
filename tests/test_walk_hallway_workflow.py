@@ -1453,6 +1453,12 @@ _PIN_COMMIT = "c0b11bf0e3b555638baa064214793bae125e5a8b"
 
 _EVALUATOR_UV_STUB = """#!/bin/sh
 echo "$*" >> "$CALLS"
+case "$*" in
+  *capability_verifier.evaluators*route*)
+    echo wrapper
+    exit 0
+    ;;
+esac
 if [ "$1" = sync ]; then
   python3 -m venv evaluator/.venv
   site=$(evaluator/.venv/bin/python -c 'import site; print(next(p for p in site.getsitepackages() if p.endswith("site-packages")))')
@@ -1570,6 +1576,9 @@ def _pin_env(env: dict, *, tag: str, commit: str, git_commit: str) -> None:
     env["EVALUATOR_COMMIT"] = commit
     env["GIT_TAG_NAME"] = tag
     env["GIT_TAG_COMMIT"] = git_commit
+    env["EVALUATORS"] = (
+        "Living-Proof-Labs/livingproof-evaluator-scenario@v1.6.0/livingproof-evaluator.json"
+    )
     env.pop("PYTHONPATH", None)
 
 
