@@ -542,6 +542,63 @@ def test_exit_zero_keeps_a_validated_result(tmp_path):
     )
 
 
+def _result_with_facts(facts):
+    document = _result(_declared_result())
+    document["descriptor"] = {"tier": "test_system_status", "facts": facts}
+    return document
+
+
+_VALID_FACTS = [
+    {
+        "state": "passed",
+        "label": "Trial evidence is complete",
+        "detail": "Every trial has its evidence.",
+    },
+    {
+        "state": "failed",
+        "label": "Pins match the lock",
+        "detail": "The specs pin hash differs.",
+    },
+    {
+        "state": "not_checked",
+        "label": "Spec files",
+        "detail": "The run did not record its spec files.",
+    },
+    {
+        "state": "setting",
+        "label": "Longest gap allowed",
+        "detail": "0.05 s",
+        "default": True,
+    },
+]
+
+
+def test_a_declared_result_with_facts_is_accepted_and_passed_through(tmp_path):
+    payload = json.dumps(_result_with_facts(_VALID_FACTS)).encode()
+    records, _calls = _execute(tmp_path, 0, "", payload)
+    assert records[0].outcome == "result"
+    stored = json.loads((tmp_path / "out" / "example-integrity" / "result.json").read_text())
+    assert stored["descriptor"]["facts"] == _VALID_FACTS
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        [{"state": "pass", "label": "Pins", "detail": "Checked."}],
+        [{"state": "passed", "label": "A" * 81, "detail": "Checked."}],
+        [{"state": "passed", "label": "Pins", "detail": "Checked.", "default": True}],
+        [{"state": "passed", "label": "Pins", "detail": "Checked."}] * 51,
+        [{"state": "passed", "label": "Pins", "detail": "Checked.", "extra": "nope"}],
+    ],
+    ids=["bad-state", "label-over-80", "default-on-passed", "more-than-50", "extra-key"],
+)
+def test_invalid_facts_are_refused(tmp_path, facts):
+    payload = json.dumps(_result_with_facts(facts)).encode()
+    records, _calls = _execute(tmp_path, 0, "", payload)
+    assert records[0].outcome == "failure"
+    assert "evaluator-result schema" in records[0].note
+
+
 def test_a_refused_exit_keeps_a_note_and_the_command_exits_1(tmp_path, monkeypatch):
     records, _calls = _execute(tmp_path, 2, "first\nthe reason\n", b"{}")
     assert records[0].outcome == "refused"
