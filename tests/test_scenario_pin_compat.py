@@ -255,11 +255,15 @@ def test_a_world_graded_run_is_not_given_to_a_descriptor_that_cannot_see_the_wor
     assert all(r.outcome in {"refused", "skipped"} for r in records)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="PR 306 Medium: an unsupported walk-corner run (no trials) is refused on "
-    "route_length; the removed wrapper wrote UNSUPPORTED.txt and exited 0",
-)
 def test_an_unsupported_world_graded_run_with_no_trials_is_not_refused(tmp_path):
     calls: list = []
-    _run_corner(UNSUPPORTED_CORNER, tmp_path, calls)
+    records = _run_corner(UNSUPPORTED_CORNER, tmp_path, calls)
+    assert records
+    assert all(r.outcome not in {"failure", "refused"} for r in records)
+    assert all((r.exit_code or 0) == 0 for r in records)
+    assert not any("-m" in c for c in calls), "the evaluator ran on an unsupported run"
+    notes = list((tmp_path / "out").rglob("UNSUPPORTED.txt"))
+    assert notes and all(
+        "no trial: precondition scenario_supported unmet" in n.read_text(encoding="utf-8")
+        for n in notes
+    )

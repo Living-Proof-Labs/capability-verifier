@@ -936,6 +936,18 @@ def _execute_scenario(
         raise Refusal(f"scenario phase {phase!r} is not trial, media, or both")
     manifest = load_object(evidence.read_text(encoding="utf-8"))
     descriptor = prepared.document
+    trials = manifest.get("trials") if isinstance(manifest, dict) else None
+    results = trials.get("results") if isinstance(trials, dict) else None
+    from capability_verifier.grades import unmet_scenario_supported
+
+    if unmet_scenario_supported(manifest) is not None and results == []:
+        # Same note the removed wrapper wrote; no trial to grade, and no install.
+        base = _record(prepared, None, 0, "skipped")
+        destination = out / (base.evaluator_id or "livingproof-scenario")
+        destination.mkdir(parents=True, exist_ok=True)
+        note = "no trial: precondition scenario_supported unmet"
+        (destination / "UNSUPPORTED.txt").write_text(note + "\n", encoding="utf-8")
+        return _finish(base, 0, "skipped", note, out)
     if _uses_world(manifest) and not _descriptor_sees_the_world(descriptor, phase):
         raise Refusal(
             "world-graded evidence needs a Scenario descriptor that names "
