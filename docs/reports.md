@@ -7,7 +7,7 @@ Each verification run builds an embedded demonstration report section using
 Open the [embedded demo reports](https://docs.livingprooflabs.com/capability-verifier/reports/).
 
 The stable hallway demo page is
-[reports/unitree-g1-stock-mujoco-hallway/stock/latest/](https://docs.livingprooflabs.com/capability-verifier/reports/unitree-g1-stock-mujoco-hallway/stock/latest/).
+[reports/unitree-g1/stock-mujoco-hallway/latest/](https://docs.livingprooflabs.com/capability-verifier/reports/unitree-g1/stock-mujoco-hallway/latest/).
 
 ## What is in this demo
 
