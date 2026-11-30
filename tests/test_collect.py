@@ -5,16 +5,14 @@ Reporter v4.0.11 renders the stored playground bundle. The collector and the
 reporter are unchanged between the one-evaluator and two-evaluator renders.
 """
 
-import importlib.metadata
+import hashlib
 import json
 import re
 import shutil
-import tomllib
 from pathlib import Path
 
 from livingproof_capability_report.assessed import report_from_bundle
 from livingproof_capability_report.core import load_bundle, render
-from livingproof_evaluator_scenario.result import trial_result
 
 from capability_verifier.collect import collect
 
@@ -40,30 +38,49 @@ def _bundle(tmp_path):
     return dest
 
 
+def thresholds_bytes(thresholds):
+    return (json.dumps(thresholds, sort_keys=True) + "\n").encode()
+
+
 def _scenario_documents(bundle_dir):
-    bundle = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
-    thresholds = bundle["results"][0]["provenance"]["thresholds"]
+    """Synthetic contract documents cite the fixture's already-stored evidence."""
+    bundle = json.loads((bundle_dir / "manifest.json").read_text())
+    digest = hashlib.sha256(
+        thresholds_bytes(bundle["results"][0]["provenance"]["thresholds"])
+    ).hexdigest()
     documents = []
     for result in bundle["results"]:
         evidence = result["evidence"][0]
-        observation = json.loads((bundle_dir / evidence["path"]).read_text(encoding="utf-8"))
-        index = result["original_result"]["index"]
         documents.append(
-            trial_result(
-                observation,
-                thresholds,
-                result["id"],
-                seed=("trial", index),
-                inputs=[
-                    {
-                        "role": "observation",
-                        "uri": evidence["path"],
-                        "sha256": evidence["sha256"],
-                    }
+            {
+                "format": "livingproof-evaluator-result/1.1.0",
+                "evaluator": {
+                    "id": "livingproof-scenario",
+                    "kind": "scenario",
+                    "version": "1.0.0",
+                    "display_name": "Scenario",
+                    "icon": ICON,
+                },
+                "descriptor": {
+                    "title": "Scenario",
+                    "short_title": "Scenario",
+                    "icon": ICON,
+                    "icon_accessible_name": "Scenario",
+                    "purpose": "Synthetic fixture result",
+                    "version": "1.0.0",
+                    "tier": "scenario",
+                    "findings": [],
+                },
+                "inputs": [
+                    {"role": "observation", "uri": evidence["path"], "sha256": evidence["sha256"]},
+                    {"role": "thresholds", "uri": "thresholds.json", "sha256": digest},
                 ],
-                started_at=WHEN,
-                completed_at=WHEN,
-            )
+                "timestamps": {"started_at": WHEN, "completed_at": WHEN},
+                "scenario": {
+                    "trial_id": result["id"],
+                    "steps": [{"id": "fixture", "verdict": "PASS", "summary": "Stored fixture"}],
+                },
+            }
         )
     return documents
 
@@ -113,8 +130,6 @@ def _write(root, artifact, name, documents, thresholds=None):
             json.dumps(document, indent=2) + "\n", encoding="utf-8"
         )
     if thresholds is not None:
-        from livingproof_evaluator_scenario.result import thresholds_bytes
-
         (directory / "thresholds.json").write_bytes(thresholds_bytes(thresholds))
 
 
@@ -186,61 +201,10 @@ EVALUATOR_PIN = re.compile(
 )
 
 
-def test_scenario_package_pin_is_a_released_tag():
-    """The declared pin is a full released vX.Y.Z tag, not a commit or branch."""
-    text = (Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
-    match = EVALUATOR_PIN.search(text)
-    assert match, "declared evaluator pin must be a full released vX.Y.Z tag"
-    assert match.group("tag") == "v1.5.3"
-    assert "9c82a0b" not in text
-    assert importlib.metadata.version("livingproof-evaluator-scenario") == "1.5.3"
-
-
 LOCK_SOURCE = re.compile(
     r"https://github\.com/Living-Proof-Labs/livingproof-evaluator-scenario\.git"
     r"\?rev=(?P<tag>v\d+\.\d+\.\d+)(?:#(?P<commit>[0-9a-f]{40}))?"
 )
-
-
-def test_scenario_pin_matches_the_lock_and_workflows_have_no_v1_0_0_fallback():
-    """pyproject, uv.lock and workflows agree on the released tag; no v1.0.0 fallback."""
-    root = Path(__file__).parents[1]
-    pin = EVALUATOR_PIN.search((root / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pin, "declared evaluator pin must be a full released vX.Y.Z tag"
-    tag = pin.group("tag")
-
-    lock = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
-    packages = [
-        item for item in lock["package"] if item["name"] == "livingproof-evaluator-scenario"
-    ]
-    assert len(packages) == 1
-    package = packages[0]
-    assert package["version"] == tag.removeprefix("v")
-    source = LOCK_SOURCE.fullmatch(package["source"]["git"])
-    assert source, package["source"]["git"]
-    assert source.group("tag") == tag
-    assert source.group("commit") is not None
-
-    metadata = next(item for item in lock["package"] if item["name"] == "capability-verifier")
-    declared = next(
-        item
-        for item in metadata["metadata"]["requires-dist"]
-        if item["name"] == "livingproof-evaluator-scenario"
-    )
-    declared_source = LOCK_SOURCE.fullmatch(declared["git"])
-    assert declared_source, declared["git"]
-    assert declared_source.group("tag") == tag
-
-    for path in (root / ".github").rglob("*"):
-        if not path.is_file() or path.suffix == ".pyc" or "__pycache__" in path.parts:
-            continue
-        text = path.read_text(encoding="utf-8")
-        # The scenario evaluator is pinned at v1.5.3; workflows must not fall
-        # back to its old v1.0.0. livingproof-evaluator-run's release is v1.0.0.
-        for match in re.finditer(r"v1\.0\.0", text):
-            window = text[max(0, match.start() - 80) : match.end() + 80]
-            assert "livingproof-evaluator-run" in window, path
-        assert "livingproof-evaluator-scenario.git@" not in text, path
 
 
 def test_two_configurations_keep_their_own_entries_and_grades(tmp_path):
@@ -252,8 +216,8 @@ def test_two_configurations_keep_their_own_entries_and_grades(tmp_path):
     shutil.copytree(STOCK, stock)
     play_docs = _scenario_documents(playground)
     stock_docs = _scenario_documents(stock)
-    assert play_docs[0]["evaluator"]["version"] == "1.5.3"
-    assert stock_docs[0]["evaluator"]["version"] == "1.5.3"
+    assert play_docs[0]["evaluator"]["version"] == "1.0.0"
+    assert stock_docs[0]["evaluator"]["version"] == "1.0.0"
     assert play_docs[0]["evaluator"]["display_name"] == "Scenario"
     assert play_docs[0]["descriptor"]["title"] == "Scenario"
     assert play_docs[0]["descriptor"]["short_title"] == "Scenario"

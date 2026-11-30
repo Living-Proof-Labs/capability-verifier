@@ -7,7 +7,7 @@ env:
 tasks:
   setup:
     cmds:
-      - uv sync --locked --no-python-downloads
+      - python tools/uv_release_retry.py sync --locked --no-python-downloads
       - task: specs:fetch
       - task: matrix:fetch
   specs:fetch:
@@ -26,37 +26,20 @@ tasks:
     cmds:
       - uv run --locked --no-sync python tools/network_tests.py
   test:real-report:
-    desc: The report tests that run the real reporter on a real bundle (run natively on arm64 too)
+    desc: Declared grading/refusal contract and real released Reporter roundtrip
     cmds:
-      - >-
-        uv run --locked --no-sync pytest -v --junitxml=artifacts/real-report.xml
-        tests/test_report_integrity_not_run_render.py
-        tests/test_verifier_writes_no_report_text.py
-        tests/test_verifier_writes_no_not_run_text.py
-        tests/test_integrity_real_run_id_attaches.py
-  demo:
-    desc: Run released Gherkin examples and show retained verification reports
-    cmds:
-      - uv run --locked --no-sync pytest tests/test_reference.py -v -s --junitxml=artifacts/demo.xml
+      - uv run --locked --no-sync pytest tests/test_declared_pipeline.py tests/test_declared_judgments.py tests/test_integrity_real_run_id_attaches.py -v --junitxml=artifacts/real-report.xml
+      - uv run --locked --no-sync python tools/consumer_smoke.py artifacts/real-report --reporter .venv/bin/livingproof-capability-report
+
   verify:
     cmds:
       - task: check
       - task: test
-  bundle:
-    desc: Export portable results for both released contract revisions
-    cmds:
-      - uv run --locked --no-sync python tools/export_bundle.py artifacts/bundle
+
   matrix:fetch:
     cmds:
       - python tools/matrix_sources.py
-  matrix:
-    desc: Run released executor/spec combinations and retain portable evidence
-    cmds:
-      - uv run --locked --no-sync python tools/export_matrix.py artifacts/matrix
-  demo:inputs:
-    desc: Export five related manifests from released executions
-    cmds:
-      - uv run --locked --no-sync python tools/export_demo.py artifacts/demo-inputs
+
   docs:
     desc: Build the Markdown manual from current verification results
     cmds:
@@ -73,3 +56,8 @@ tasks:
     desc: Check the downloaded artifact using its shipped preview instructions
     cmds:
       - uv run --locked --no-sync python tools/check_docs_archive.py
+  consumer:smoke:
+    desc: Declared fixture PASS/FAIL, no declarations and refusal paths; no simulation
+    cmds:
+      - uv run --locked --no-sync pytest tests/test_declared_pipeline.py tests/test_declared_judgments.py -v --junitxml=artifacts/consumer.xml
+      - uv run --locked --no-sync python tools/consumer_smoke.py artifacts/consumer --reporter .venv/bin/livingproof-capability-report

@@ -15,7 +15,6 @@ import yaml
 from test_collect_integrity import _bundle, _robot_grades, stored_by_id
 
 from capability_verifier.collect import (
-    _attach_not_run,
     collect,
 )
 from capability_verifier.evaluator_contract import CONTRACT
@@ -188,9 +187,8 @@ def test_a_line_outside_the_declaration_grammar_is_refused(line):
 
 
 @pytest.mark.parametrize("text", ["", "\n", "# only a comment\n\n  # still a comment\n"])
-def test_input_with_no_declaration_lines_is_refused(text):
-    with pytest.raises(Refusal, match="no declaration"):
-        parse_lines(text)
+def test_input_with_no_declaration_lines_runs_no_evaluators(text):
+    assert parse_lines(text) == []
 
 
 def test_tag_and_commit_lines_are_accepted_and_comments_are_ignored():
@@ -577,9 +575,11 @@ EVALUATOR_RUN_LINE = "Living-Proof-Labs/livingproof-evaluator-run@v1.9.0/livingp
 EVALUATOR_RUN_COPY = ROOT / "tests" / "fixtures" / "evaluators" / "run-integrity.json"
 
 
-def test_docs_declare_the_released_evaluator_line_and_workflows_do_not():
-    # docs/ names no Run Integrity pin (#322); the README keeps the caller's example line.
-    assert EVALUATOR_RUN_LINE in (ROOT / "README.md").read_text(encoding="utf-8")
+def test_docs_show_explicit_declarations_and_workflows_select_no_named_evaluator():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "owner/repository@v1.2.3/livingproof-evaluator.json" in readme
+    assert "--evaluators evaluators.txt" in readme
+    assert EVALUATOR_RUN_LINE not in readme
     for path in (ROOT / ".github" / "workflows").glob("*.yml"):
         assert EVALUATOR_RUN_LINE not in path.read_text(encoding="utf-8"), path
 
@@ -1033,37 +1033,27 @@ def test_a_result_is_stored_by_id_and_grades_stay(tmp_path):
     assert "integrity_not_run" not in stored["assessment"]
 
 
-def test_a_refusal_is_attached_under_the_descriptor_id(tmp_path):
+def test_a_declared_integrity_refusal_preserves_the_bundle_file(tmp_path):
     bundle, directory = _bundle(tmp_path)
-    grades = _robot_grades(bundle)
     manifest = directory / "manifest.json"
     manifest.write_text(json.dumps(bundle), encoding="utf-8")
-    run_lines(
-        LINE + "\n",
-        evidence=tmp_path / "evidence.json",
-        out=tmp_path / "out",
-        bundle=manifest,
-        work=tmp_path / "work",
-        fetch=lambda url: _schema_fetch(url),
-        resolve=_resolve,
-        run=_runner(2, "no trials\n", None, []),
-        injected={LINE: json.dumps(_descriptor()).encode()},
-    )
+    before = manifest.read_bytes()
+    with pytest.raises(Refusal, match="declared evaluator example-integrity: refused: no trials"):
+        run_lines(
+            LINE + "\n",
+            evidence=tmp_path / "evidence.json",
+            out=tmp_path / "out",
+            bundle=manifest,
+            work=tmp_path / "work",
+            fetch=lambda url: _schema_fetch(url),
+            resolve=_resolve,
+            run=_runner(2, "no trials\n", None, []),
+            injected={LINE: json.dumps(_descriptor()).encode()},
+        )
+    assert manifest.read_bytes() == before
     stored = json.loads(manifest.read_text())
-    missing = stored["assessment"]["integrity_not_run"]
-    assert missing["evaluator"] == "example-integrity"
-    assert missing["refused"] is True
-    assert missing["reason"] == "no trials"
-    assert _robot_grades(stored) == grades
-    assert _conclusions(stored) == ["INCONCLUSIVE"] * len(stored["assessment"]["runs"])
-    for key in ("advisory_results", "advisory_provenance", "advisory_not_run"):
-        assert key not in stored["assessment"]
-
-
-def test_attach_not_run_records_the_declared_evaluator():
-    bundle = {"assessment": {"runs": [{"grade": "PASS", "conclusion": "PASS"}]}}
-    _attach_not_run(bundle, "failure", "other", evaluator="example-integrity")
-    assert bundle["assessment"]["integrity_not_run"]["evaluator"] == "example-integrity"
+    assert stored == bundle
+    assert "integrity_not_run" not in stored["assessment"]
 
 
 def test_collect_without_an_integrity_result_stores_no_not_run(tmp_path):

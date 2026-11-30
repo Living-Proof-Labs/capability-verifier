@@ -353,7 +353,7 @@ def test_definition_is_validated(tmp_path, text, message):
         ("Robot adapter from pyproject.toml", '["tool"]["livingproof"]["adapter"]'),
         ("Evidence (observations only", "livingproof_sim_mujoco.evidence"),
         ("Scenario catalog", "fetch_hallway_specs.py"),
-        ("Assess every trial", "verify_hallway.py"),
+        ("Run only declared evaluators", "capability_verifier.run"),
         ("Validate, then render", "livingproof-capability-report render"),
     ],
 )
@@ -671,8 +671,7 @@ def _offline_evaluator_tag(repository, tag):
 def thin_robot(tmp_path, monkeypatch):
     """A robot commit with adapter, robot.json and configuration files, and no lock file.
 
-    The verifier commit the 0.2.0 lock names is a local repository whose
-    pyproject and uv.lock install the lock's evaluator pin.
+    The verifier commit the 0.2.0 lock names is a separate local repository.
     """
     base = tmp_path / "git"
     repo = base / "Org" / "robot.git"
@@ -683,14 +682,13 @@ def thin_robot(tmp_path, monkeypatch):
     verifier = base / "Living-Proof-Labs" / "example.git"
     verifier.mkdir(parents=True)
     _git(verifier, "init", "-q", "-b", "main")
-    (verifier / "pyproject.toml").write_text(_verifier_pyproject("v1.0.0"))
-    (verifier / "uv.lock").write_text(_verifier_uv_lock("v1.0.0", EVALUATOR_COMMIT))
-    _git(verifier, "add", "-A")
-    _git(verifier, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "evaluator pin")
-    monkeypatch.setattr(d, "GITHUB", f"file://{base}")
-    monkeypatch.setattr(
-        "capability_verifier.evaluator_pin.resolve_evaluator_tag", _offline_evaluator_tag
+    (verifier / "pyproject.toml").write_text(
+        '[project]\nname = "example"\nversion = "1.0.0"\ndependencies = []\n'
     )
+    (verifier / "uv.lock").write_text("version = 1\n")
+    _git(verifier, "add", "-A")
+    _git(verifier, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "verifier fixture")
+    monkeypatch.setattr(d, "GITHUB", f"file://{base}")
     return repo
 
 
@@ -894,8 +892,8 @@ def test_v2_refuses_a_configuration_path_that_leaves_the_robot(tmp_path, thin_ro
 def test_v2_pending_release_is_refused(tmp_path, thin_robot):
     path = _definition(tmp_path)
     lock = _v2_lock(thin_robot, path)
-    lock["evaluators"]["livingproof-evaluator-scenario"]["tag"] = "PENDING_RELEASE"
-    lock["evaluators"]["livingproof-evaluator-scenario"]["commit"] = "PENDING_RELEASE"
+    lock["releases"]["verifier"]["tag"] = "PENDING_RELEASE"
+    lock["releases"]["verifier"]["commit"] = "PENDING_RELEASE"
     _write_v2(path, lock)
     with pytest.raises(SystemExit, match="vX.Y.Z release tag"):
         d.check(path, tmp_path / "w2")
@@ -1027,74 +1025,6 @@ def _lock_with_verifier_pin(
     return path
 
 
-def _resolve_tag_as(monkeypatch, commit: str) -> None:
-    """Make the tag lookup return ``commit`` without calling GitHub."""
-
-    def resolve(repository, tag):
-        return commit
-
-    monkeypatch.setattr(d, "resolve_evaluator_tag", resolve, raising=False)
-    try:
-        from capability_verifier import evaluator_pin
-    except ImportError:
-        return
-    monkeypatch.setattr(evaluator_pin, "resolve_evaluator_tag", resolve)
-
-
-def test_v2_check_refuses_an_evaluator_the_verifier_does_not_request(
-    tmp_path, thin_robot, monkeypatch
-):
-    """The lock tag must be the tag the locked verifier's pyproject requests."""
-    path = _lock_with_verifier_pin(
-        tmp_path,
-        thin_robot,
-        request_tag="v9.9.9",
-        resolved_tag="v1.0.0",
-        resolved_commit=EVALUATOR_COMMIT,
-        lock_tag="v1.0.0",
-        lock_commit=EVALUATOR_COMMIT,
-    )
-    _resolve_tag_as(monkeypatch, EVALUATOR_COMMIT)
-    with pytest.raises(SystemExit, match="the verifier requests"):
-        d.check(path, tmp_path / "w2")
-
-
-def test_v2_check_refuses_an_evaluator_the_verifier_does_not_resolve(
-    tmp_path, thin_robot, monkeypatch
-):
-    """The lock commit must be the commit the locked verifier's uv.lock resolves."""
-    path = _lock_with_verifier_pin(
-        tmp_path,
-        thin_robot,
-        request_tag="v1.0.0",
-        resolved_tag="v1.0.0",
-        resolved_commit="a" * 40,
-        lock_tag="v1.0.0",
-        lock_commit=EVALUATOR_COMMIT,
-    )
-    _resolve_tag_as(monkeypatch, EVALUATOR_COMMIT)
-    with pytest.raises(SystemExit, match="the verifier resolves"):
-        d.check(path, tmp_path / "w2")
-
-
-def test_v2_check_refuses_an_evaluator_tag_that_is_not_the_locked_commit(
-    tmp_path, thin_robot, monkeypatch
-):
-    """The tag must resolve to the locked commit, not only match the file text."""
-    path = _lock_with_verifier_pin(
-        tmp_path,
-        thin_robot,
-        request_tag="v1.0.0",
-        resolved_tag="v1.0.0",
-        resolved_commit=EVALUATOR_COMMIT,
-        lock_tag="v1.0.0",
-        lock_commit=EVALUATOR_COMMIT,
-    )
-    _resolve_tag_as(monkeypatch, "b" * 40)
-    with pytest.raises(SystemExit, match="not the locked commit"):
-        d.check(path, tmp_path / "w2")
-
-
 # robot-capability-specs#40 step 12: a definition runs any scenario through scenario.yml.
 def _corner_lock(repo, definition):
     lock = _v2_lock(repo, definition)
@@ -1148,27 +1078,23 @@ def test_a_corner_plan_speed_when_present_is_still_a_number(tmp_path, thin_robot
         d.read_lock(d.lock_path(path))
 
 
-def test_a_walk_hallway_lock_still_needs_the_plan_speed(tmp_path, thin_robot):
+def test_a_walk_hallway_lock_does_not_require_evaluator_specific_speed(tmp_path, thin_robot):
     path = _definition(tmp_path)
     lock = _v2_lock(thin_robot, path)
     del lock["plan"]["command_speed"]
     _write_v2(path, lock)
-    with pytest.raises(SystemExit, match="command_speed"):
-        d.read_lock(d.lock_path(path))
+    assert d.read_lock(d.lock_path(path)) == lock
 
 
 # Vera review of #117: the speed rule follows the locked scenario, not the procedure name,
 # and a corner lock may pin its world bytes (the grader needs lock.content.world.sha256).
-def test_the_scenario_procedure_running_walk_hallway_still_needs_the_plan_speed(
-    tmp_path, thin_robot
-):
+def test_the_scenario_procedure_does_not_require_evaluator_specific_speed(tmp_path, thin_robot):
     path = _scenario_definition(tmp_path)
     lock = _v2_lock(thin_robot, path)
     lock["procedure"] = "scenario"
     del lock["plan"]["command_speed"]
     _write_v2(path, lock)
-    with pytest.raises(SystemExit, match="plan.command_speed must be a number"):
-        d.read_lock(d.lock_path(path))
+    assert d.read_lock(d.lock_path(path)) == lock
 
 
 def test_a_corner_lock_that_pins_its_world_sha256_checks(tmp_path, thin_robot):
@@ -1180,3 +1106,36 @@ def test_a_corner_lock_that_pins_its_world_sha256_checks(tmp_path, thin_robot):
     uses = f"{v['repository']}/.github/workflows/scenario.yml@{v['commit']}"
     assert d.check(path, tmp_path / "w2", _workflow(tmp_path, lock, uses=uses)) == lock
     assert d.read_lock(d.lock_path(path))["world"]["sha256"] == lock["world"]["sha256"]
+
+
+def test_judgment_tally_does_not_invent_a_grade_when_no_evaluator_grades(tmp_path):
+    path = tmp_path / "judgments.json"
+    path.write_text(json.dumps({"decisions": [], "evaluators": []}))
+    assert d.tally(path) == {}
+
+
+def test_judgment_tally_counts_only_actual_declared_decisions(tmp_path):
+    path = tmp_path / "judgments.json"
+    path.write_text(
+        json.dumps(
+            {
+                "decisions": [
+                    {"result_id": "one", "status": "PASS"},
+                    {"result_id": "two", "status": "FAIL"},
+                    {"result_id": "three", "status": "INSUFFICIENT_EVIDENCE"},
+                ]
+            }
+        )
+    )
+    assert d.tally(path) == {"PASS": 1, "FAIL": 1, "INSUFFICIENT_EVIDENCE": 1}
+
+
+@pytest.mark.parametrize(
+    "document",
+    [{}, {"decisions": None}, {"decisions": [None]}, {"decisions": [{"status": "unknown"}]}],
+)
+def test_judgment_tally_refuses_malformed_results(tmp_path, document):
+    path = tmp_path / "judgments.json"
+    path.write_text(json.dumps(document))
+    with pytest.raises(d.DefinitionError, match="judgments.json"):
+        d.tally(path)

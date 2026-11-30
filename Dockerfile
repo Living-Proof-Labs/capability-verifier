@@ -4,14 +4,11 @@ FROM python:3.12.12-slim-bookworm AS runtime
 COPY --from=uv /uv /usr/local/bin/uv
 # jq runs apply_resolved_pins.sh during pytest. The development target inherits it.
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl jq && rm -rf /var/lib/apt/lists/*
-# Official, pinned installer verifies the released binary checksum. No Node/npm needed.
+# Verify a pinned architecture-specific Task archive before installing it.
+COPY tools/install_task.sh /tmp/install_task.sh
 RUN --mount=type=secret,id=ca,required=false \
     if [ -s /run/secrets/ca ]; then export CURL_CA_BUNDLE=/run/secrets/ca; fi; \
-    set -eu; \
-    curl --fail --show-error --location https://raw.githubusercontent.com/go-task/task/v3.54.0/install-task.sh -o /tmp/install-task.sh; \
-    echo "e360c4d49273347e8ceb740f98d81d0b8b753de7d1b3c3452bdae7ec54289b99  /tmp/install-task.sh" | sha256sum --check --strict; \
-    sh /tmp/install-task.sh -b /usr/local/bin v3.54.0; \
-    rm /tmp/install-task.sh
+    sh /tmp/install_task.sh && rm /tmp/install_task.sh
 ARG SOURCE_COMMIT
 ENV SOURCE_COMMIT=${SOURCE_COMMIT}
 ARG LIVINGPROOF_VERIFIER_VERSION
@@ -23,7 +20,7 @@ RUN --mount=type=secret,id=ca,required=false \
     if [ -s /run/secrets/ca ]; then export SSL_CERT_FILE=/run/secrets/ca GIT_SSL_CAINFO=/run/secrets/ca; fi; \
     task -t Taskfile.runtime.yml setup
 ENTRYPOINT ["task", "-t", "Taskfile.runtime.yml"]
-CMD ["demo"]
+CMD ["verify"]
 
 # Development container: match the host workspace owner rather than relaxing Git trust.
 FROM runtime AS development

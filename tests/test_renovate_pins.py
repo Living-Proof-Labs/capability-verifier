@@ -100,21 +100,12 @@ def test_fixture_pin_is_the_repin_file_and_the_thin_robot_pin_stays_enabled():
     assert all(OTHER_FIXTURE_FILE not in rule["matchFileNames"] for rule in disabled_rules())
 
 
-def test_legacy_reporter_image_is_only_the_verify_workflow_pin():
-    rule = rule_for(REPORTER_FILE)
-    workflow = (ROOT / REPORTER_FILE).read_text()
-    legacy = f"image: {REPORTER_IMAGE}:{LEGACY_TAG}"
-    assert legacy in workflow
-    assert REPORTER_IMAGE in names(rule)
-    assert SAME_FILE_PACKAGE not in names(rule)
-    assert "uses: actions/checkout@" in workflow
-
-    tagged = []
+def test_legacy_reporter_image_is_not_executed_by_ci():
     for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
-        for line in path.read_text().splitlines():
-            if f"{REPORTER_IMAGE}:" in line:
-                tagged.append((path.relative_to(ROOT).as_posix(), line.strip()))
-    assert tagged == [(REPORTER_FILE, legacy)]
+        assert f"image: {REPORTER_IMAGE}:{LEGACY_TAG}" not in path.read_text()
+    runtime = (ROOT / "Taskfile.runtime.yml").read_text()
+    assert "tools/consumer_smoke.py" in runtime
+    assert "--reporter .venv/bin/livingproof-capability-report" in runtime
 
 
 def exact_pins(dependencies):

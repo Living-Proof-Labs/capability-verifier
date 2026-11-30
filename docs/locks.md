@@ -18,7 +18,7 @@ are the format of each file.
 
 The robot lock is the document the runner already reads. `0.1.0` records the
 sha256 of that file and copies its `releases`. `0.2.0` carries the evidence
-fields itself, plus the scenario-evaluator pin. A caller run projects those
+fields itself. A caller run projects those
 evidence fields into a `1.0.0` document so the runner can read them, and records
 the replaced robot file's sha256 on that document.
 
@@ -110,22 +110,14 @@ The walk-hallway plan step reads these paths from `verification.lock.json`:
 `configurations[].name`, `scenario`, `world.id`, `releases.verifier.repository`,
 `releases.verifier.commit`, `releases.verifier.tag`, `releases.verifier.image`,
 `releases.verifier.digest`, `releases.reporter.image`, `releases.reporter.tag`
-and `releases.reporter.digest`. The evaluator pin is read from the selected pin
-file: `caller-verification.lock.json` when `EVIDENCE_SOURCE` is `caller`, and
-`verification.lock.json` otherwise. The paths are
-`evaluators.livingproof-evaluator-scenario.repository`,
-`evaluators.livingproof-evaluator-scenario.commit` and
-`evaluators.livingproof-evaluator-scenario.tag`. An empty result leaves the
-evaluator outputs empty. The robot fixtures in this repository have no
-`evaluators` object. A `0.2.0` caller lock has one, and the evidence document
-does not: the projection copies `scenario`, `releases`, `world`,
-`configurations` and `plan`, and the copied caller file keeps `evaluators`.
+and `releases.reporter.digest`. Evaluator declarations are separate explicit caller
+inputs; no evaluator is implicitly selected by the lock.
 
 <span id="resolved-pins"></span>
 
 ## Resolved pin inputs
 
-`walk-hallway.yml` and `scenario.yml` take four optional string inputs. Each
+`walk-hallway.yml` and `scenario.yml` take three optional string inputs. Each
 defaults to empty. An empty input leaves the lock field as the value the plan
 step already writes. A caller that has resolved a release tag passes the commit
 or image ref it checked, and the run uses that value.
@@ -135,7 +127,6 @@ or image ref it checked, and the run uses that value.
 | `verifier-commit` | `releases.verifier.commit` | 40 lowercase hexadecimal characters |
 | `verifier-image` | `releases.verifier.image`, `releases.verifier.tag` and `releases.verifier.digest`, joined as `image:tag@digest` | `ghcr.io/living-proof-labs/capability-verifier-hallway:<semver>@sha256:<64 hex>` |
 | `reporter-image` | `releases.reporter.image`, `releases.reporter.tag` and `releases.reporter.digest`, joined the same way | `ghcr.io/living-proof-labs/livingproof-capability-report:<semver>@sha256:<64 hex>` |
-| `evaluator-commit` | `evaluators.livingproof-evaluator-scenario.commit` on the selected pin file | 40 lowercase hexadecimal characters |
 
 `<semver>` is `MAJOR.MINOR.PATCH`: three numeric parts, no leading zeros, and no
 pre-release suffix. The image tag has no leading `v`. That is the ref the plan
@@ -146,16 +137,12 @@ leading `v` removed. `verifier-image semver 2.11.5 does not match releases.verif
 and the same sentence for `reporter-image` and `releases.reporter.tag`. A
 supplied commit has to be the commit already recorded for that tag:
 `verifier-commit <input> does not match the commit for tag <tag> (<lock commit>)`.
-The same sentence is used for `evaluator-commit`. If the verifier, the
-reporter, or `evaluators.livingproof-evaluator-scenario` has no tag, the
-input fails with `lock has no tag` before either comparison.
-`livingproof-evaluator-scenario` has no default. The workflow does not fill a
-missing scenario tag. The media and bundle gate still reads
+If the verifier or reporter has no tag, the input fails with `lock has no tag`
+before either comparison. The media and bundle gate still reads
 `releases.verifier.tag` and `releases.reporter.tag` from the lock file.
 
 The plan step passes each input through an environment variable
-(`RESOLVED_VERIFIER_COMMIT`, `RESOLVED_VERIFIER_IMAGE`, `RESOLVED_REPORTER_IMAGE`,
-`RESOLVED_EVALUATOR_COMMIT`). It does not interpolate the inputs into the shell
+(`RESOLVED_VERIFIER_COMMIT`, `RESOLVED_VERIFIER_IMAGE`, `RESOLVED_REPORTER_IMAGE`). It does not interpolate the inputs into the shell
 script. `apply_resolved_pins.sh` decides with `jq` and, when the input supplies
 the value, writes the commit, image and digest into `verification.lock.json`
 and `caller-verification.lock.json` before the capability step and
@@ -183,14 +170,13 @@ check is not compared with the lock. The messages are:
 
 ```text
 verifier-commit must be a 40-character lowercase hexadecimal SHA (got <value>)
-evaluator-commit must be a 40-character lowercase hexadecimal SHA (got <value>)
 verifier-image must be ghcr.io/living-proof-labs/capability-verifier-hallway:<semver>@sha256:<64 hex> (got <value>)
 reporter-image must be ghcr.io/living-proof-labs/livingproof-capability-report image, tag <semver>, digest sha256:<64 hex> (got <value>)
 ```
 
 `got` prints the rejected value with shell quoting. The plan job records the
 source that supplied each field: `verifier-commit-source`,
-`verifier-image-source`, `reporter-image-source` and `evaluator-commit-source`
+`verifier-image-source` and `reporter-image-source`
 are `input` or `lock`.
 
 ## Caller verification lock 0.1.0
@@ -251,7 +237,7 @@ configuration sha256s.
 | `releases.runner.commit` | 40 lowercase hexadecimal characters |
 | `releases.verifier.repository` | `OWNER/NAME` |
 | `releases.verifier.tag` | `vX.Y.Z` |
-| `releases.verifier.commit` | 40 lowercase hexadecimal characters. `lock --check` checks out this commit and compares the evaluator pin with that tree. |
+| `releases.verifier.commit` | 40 lowercase hexadecimal characters. `lock --check` checks out this commit. |
 | `releases.reporter.repository` | `OWNER/NAME` |
 | `releases.reporter.tag` | `vX.Y.Z` |
 | `releases.reporter.commit` | 40 lowercase hexadecimal characters |
@@ -264,131 +250,23 @@ configuration sha256s.
 | `configurations[].version` | `X.Y.Z` |
 | `configurations[].path` | A relative path inside the robot repository. An absolute path, or a path that contains `..`, fails before any fetch. |
 | `configurations[].sha256` | 64 lowercase hexadecimal characters. `lock --check` compares it with the file at the locked commit. |
-| `plan.command_speed` | A JSON number. A boolean fails. Required when `scenario` is `walk-hallway@…`. Another scenario may leave it out (walk-corner takes its speed from its parameter file); when present it is still a JSON number. |
-| `evaluators.livingproof-evaluator-scenario.repository` | `OWNER/NAME` |
-| `evaluators.livingproof-evaluator-scenario.tag` | `vX.Y.Z`. The tag must resolve to the locked commit. |
-| `evaluators.livingproof-evaluator-scenario.commit` | 40 lowercase hexadecimal characters |
-
-The lock pins no other evaluator. A caller declares evaluators with the
-declaration lines below. An empty `evaluators` input runs no integrity evaluator
-and writes no Run Integrity card and no Scenario card. A caller that wants
-either one passes a declaration line and runs
-`python -m capability_verifier.evaluators`.
+| `plan.command_speed` | Optional JSON number. A boolean fails. Criteria belong to the declared evaluator. |
 
 ## Evaluator declaration lines
 
-`scenario.yml` and `walk-hallway.yml` take an optional string input,
-`evaluators`. It is newline-separated declaration lines:
+`scenario.yml` and `walk-hallway.yml` accept explicit newline-separated
+`evaluators` declarations, `<owner>/<repo>@<ref>/<path>.json`. Each ref is a
+stable release tag or full immutable commit. Branches, unsafe paths and
+ambiguous declarations refuse. The loader checks the installed source against
+`direct_url.json`; descriptor grading semantics determine aggregation.
 
-```text
-<owner>/<repo>@<ref>/<path>.json
-Living-Proof-Labs/livingproof-evaluator-scenario@v1.6.0/livingproof-evaluator.json
-```
-
-`ref` is a release tag `vMAJOR.MINOR.PATCH` or a 40-character hexadecimal
-commit. A tag is peeled to the commit it names. A branch of the same name is
-refused, as are a short commit, `latest`, a missing ref, a URL, another host,
-a `.` or `..` path segment, a repo name that does not start with a letter or digit, and any other character outside the line grammar.
-Blank lines and lines that start with `#` are ignored. An input with no
-declaration lines is an error when the loader reads it.
-
-Empty, the default, runs no evaluators in this workflow and writes no Run
-Integrity card and no Scenario card. The collector does not invent
-`integrity_not_run` when no integrity result was collected, and it does not
-invent a Scenario card when no trial evaluator results were collected. When
-a line declares a scenario evaluator and the evidence is walk-hallway,
-`scenario-evaluator` and `scenario-media` run that line through the loader
-and do not run the hardcoded tools. `scenario-media` runs when
-`inputs.evaluators` is set, even if `evaluator-commit` is empty; a
-world-graded wrapper run without that pin fails the job rather than skipping
-it. The lock pin `evaluators.livingproof-evaluator-scenario` stays because
-that wrapper path needs it; the pin alone does not start either job or write
-a Scenario card. A declaration with no Scenario line, including one that
-declares only Run Integrity, is `skip` and writes no Scenario card. A
-wrapper run with no world document and no pin writes a
-`NO-MEDIA-RESULTS.txt` note and exits 0. The world check exits 10 when the
-evidence has a world document and 11 when it does not; any other outcome
-fails the job rather than writing the note. The
-trial writes one result file per trial into `{result_dir}`. `{result}` is
-never used on a scenario. The media run starts only when the loader has both
-a media directory and a world document; walk-hallway has no world document,
-so it writes no media result. Both jobs pass `--specs-root .specs-hallway`,
-the catalog the job fetched, because the loader package is the `workflow-src`
-checkout and would otherwise look for the parameter file there. A relative
-`--specs-root` is read against the current working directory, not the imported
-package. The option is used only when a scenario line runs. A world-graded
-scenario, including walk-corner,
-keeps the hardcoded tools. At most one line may have `grading: robot`. Two
-are refused before anything is installed, and the error names both lines.
-Other kinds are still run by the caller with
-`python -m capability_verifier.evaluators`:
-`check` resolves
-and validates each descriptor, and `run` installs that commit and executes it.
-Results are attached by kind. A scenario trial's results are the per-trial
-files in `{result_dir}`, which the report job collects from the same
-artifact pattern as the hardcoded scenario job. An `integrity` result is
-appended once to the `evaluator_results` list of the first trial result of
-the assessment run whose `run_id` is its `integrity.run.id`, the same list every
-other evaluator's results are in. A result whose run id names no assessment run
-attaches to no run.
-An `advisory` result is stored at
-`assessment.advisory_results[<id>]`. The value is the result document, one
-per evaluator id. Each advisory
-record, with or without a result, is also stored at
-`assessment.advisory_provenance[<id>]` as the loader record: `line`, `repo`,
-`ref`, `commit`, `descriptor_sha256`, `package_name`, `installed_version`,
-`exit_code`, and `outcome`. Advisory results do not grade and do not change
-integrity results or any run conclusion. When an
-advisory record's outcome is `failure` or `refused`,
-`assessment.advisory_not_run[<id>]` is `{"outcome": <outcome>, "reason": <note>}`.
-`repo` is `owner/name`, `ref` is a `vX.Y.Z` tag or a 40-character commit,
-and `commit` is 40 lowercase hex. `reason` is the loader's note after `<`,
-`>`, and control characters are replaced: one non-empty line of at most 2000
-characters, or `"no result"` when that leaves nothing. The same id is never
-in both `advisory_results` and `advisory_not_run`. A bundle with no advisory
-evaluator has none of `advisory_results`, `advisory_provenance`, or
-`advisory_not_run`. `evaluators run --report-dir DIR` copies a verified `advisory.details_file`
-byte-for-byte into `DIR`, under the cited relative path. Without
-`--report-dir` the file stays only in `out/<id>/`. A copy that would replace
-a different file, or follow a symlink, refuses that evaluator the same way
-and leaves earlier copies in place. A missing, altered,
-unreadable, or substituted file, or a path outside the contract, refuses
-that evaluator alone: `advisory_not_run[<id>]` is
-`{"outcome": "refused", "reason": "<file and problem>"}`, and that id is
-omitted from `advisory_results` and `advisory_provenance`. The grade,
-conclusions, and integrity results are unchanged, and the command keeps
-going. The same check during result collection still fails that collection.
-A declared scenario line runs in the trial job, away from collect. The loader
-writes `<evaluator id>.scenario-provenance.json` beside the results it uploads,
-and the collector stores its record at `assessment.scenario_provenance[<id>]`:
-`line`, `repo`, `ref`, `commit`, `descriptor_sha256`, `package_name` and
-`installed_version`, checked like an advisory record (`repo` is `owner/name`,
-`ref` a `vX.Y.Z` tag or a 40-character commit, `commit` 40 lowercase hex,
-`descriptor_sha256` 64 lowercase hex). The trial and the media job write the
-same record, so it is stored once; two different records for one id fail the
-collection, and so does a malformed one. It does not grade. A bundle with no
-declared scenario line has no `scenario_provenance`. A media run that skips
-because there is no world document writes no file.
-The loader also refuses an advisory `trials` list that repeats an index, compared
-as numbers so `1` and `1.0` are the same index, and a result with a duplicate
-JSON object key at any depth.
-
-The loader maps each exit code from the descriptor:
-
-- Exit 0 means the result is validated. An integrity or advisory result is
-  one file. A scenario result is every per-trial file in `{result_dir}`;
-  `thresholds.json` is not a result. Its `format` must equal the
-  descriptor's `result`, and the major must be one the loader supports
-  (major 1). A missing or invalid result is a failure.
-- A listed `refused` code means no result, plus a note with the evaluator's
-  last stderr line. An argparse usage error (`usage:` … `error:` on stderr)
-  is a failure instead of a refusal.
-- Any unlisted code, exit 1 included, is a failure with no result.
-- The loader command exits 1 on a refusal or a failure. Its own argparse
-  usage error exits 2.
-- Each package is installed with an unlocked `uv pip install`, and the
-  installed source commit is checked against `direct_url.json`.
-- Run the module with `PYTHONPATH=src`. This checkout has no build system.
+The `Run only declared evaluators` step invokes `capability_verifier.run`.
+It validates current evidence before executing declarations and writes
+`judgments.json`. No declarations means no evaluator results and no grade.
+Only declared grading results contribute decisions. Missing expected results,
+malformed results, execution errors and refusals cannot produce PASS.
+Non-grading results remain separate from grading decisions. The verifier does
+not run named evaluator fallback jobs or derive evaluator thresholds.
 
 The assessing jobs fetch the specs commit the evidence lock declares with
 `tools/fetch_hallway_specs.py --from evidence/manifest.json`. Every file in
@@ -401,10 +279,9 @@ the sha256 of each declared file as read from the checkout (not the lock's
 values). A failed check writes no record and removes an old one. The workflow
 does not copy that file into an integrity result.
 
-`releases.specs.digest`, `releases.runner.digest`, `releases.verifier.digest`
-and `evaluators.livingproof-evaluator-scenario.digest` are optional. A `digest`
+`releases.specs.digest`, `releases.runner.digest` and `releases.verifier.digest` are optional. A `digest`
 must match the `sha256:` spelling. `releases.specs.image`, `releases.runner.image`,
-`releases.verifier.image` and `evaluators.livingproof-evaluator-scenario.image`
+`releases.verifier.image`
 require the matching digest: an image alone fails with
 `{label}.digest must be a sha256 digest`. A digest alone, with a matching
 spelling, passes `read_lock`. `repin --check` compares a digest with the
@@ -422,8 +299,7 @@ one the engine reports, `false` when the engine reports another), `image_id`, `r
 and `container`. When the engine cannot be reached, does not know the container, or reports no
 digest of that image, `digest` and `matches` are `null` and `unavailable` says why. A difference or
 a missing answer is recorded with a workflow warning and does not fail the job.
-The record comes from the `evidence` job only: the `verify` and
-`scenario-evaluator` jobs run in the same reference but are not recorded.
+The record comes from the `evidence` job only; the `verify` job is not recorded.
 The reporter image is not recorded.
 
 `robot.json` configuration names must equal the `configurations` names in the
@@ -435,8 +311,7 @@ projection copies the object whole. The published robot files carry
 `world.repository`, `world.tag`, `world.commit`, `plan.trials`,
 `plan.trials.count`, `plan.seeds[]` and `plan.required_passes`. `read_lock`
 accepts those keys and does not require them. `read_lock` requires a `plan`
-object, `world.id` and `world.version`, and `plan.command_speed` for a
-`walk-hallway` scenario.
+object, `world.id` and `world.version`. `plan.command_speed` is optional.
 
 A walk-corner lock (`scenario` `walk-corner@0.1.0`, `world.id` `hallway-corner`)
 names the world livingproof-sim-mujoco v3.2.1 vendors: `world.tag` `v1.3.0` of
@@ -484,11 +359,8 @@ from the two robot fixtures.
       "configurations[].sha256",
       "configurations[].version",
       "definition.sha256",
-      "evaluators.livingproof-evaluator-scenario.commit",
-      "evaluators.livingproof-evaluator-scenario.repository",
-      "evaluators.livingproof-evaluator-scenario.tag",
       "format",
-      "plan.command_speed",
+      "plan",
       "procedure",
       "releases.reporter.commit",
       "releases.reporter.digest",
@@ -513,13 +385,11 @@ from the two robot fixtures.
       "world.version"
     ],
     "optional_digest": [
-      "evaluators.livingproof-evaluator-scenario.digest",
       "releases.runner.digest",
       "releases.specs.digest",
       "releases.verifier.digest"
     ],
     "optional_image_requires_digest": [
-      "evaluators.livingproof-evaluator-scenario.image",
       "releases.runner.image",
       "releases.specs.image",
       "releases.verifier.image"
@@ -725,7 +595,7 @@ of it. On the robot tree:
 - `robot.lock must have path, sha256` on a `0.1.0` lock
 - `releases.verifier must have repository, tag, commit` on a `0.1.0` lock
 - `missing {key}`
-- `{key} must have {children}`, including `definition must have sha256`, `robot must have repository, commit, configurations, lock` (`0.1.0`), `robot must have repository, commit, configurations, adapter` (`0.2.0`), `releases must have verifier` (`0.1.0`), `releases must have specs, runner, verifier, reporter` (`0.2.0`), `world must have id, version`, and `evaluators must have livingproof-evaluator-scenario`
+- `{key} must have {children}`, including `definition must have sha256`, `robot must have repository, commit, configurations, lock` (`0.1.0`), `robot must have repository, commit, configurations, adapter` (`0.2.0`), `releases must have verifier` (`0.1.0`), `releases must have specs, runner, verifier, reporter` (`0.2.0`), `world must have id, version`
 - `procedure must be one of ['scenario', 'walk-hallway']`
 - `format is not livingproof-verification-lock/0.1.0 or livingproof-verification-lock/0.2.0`
 - `{path}: not valid JSON ({error}); re-run lock and review`
@@ -765,53 +635,20 @@ The messages:
 
 <span id="evaluator-tag"></span>
 
-## Evaluator tag
+## Declared evaluator refs
 
-On a `0.2.0` lock, `lock --check` checks out `releases.verifier` and compares
-`evaluators.livingproof-evaluator-scenario` with that tree. Three comparisons
-all have to hold:
-
-1. `pyproject.toml` requests `livingproof-evaluator-scenario` from the locked repository at the locked tag. The dependency text is `livingproof-evaluator-scenario @ git+https://github.com/{repository}[.git]@{tag}`.
-2. `uv.lock` resolves that package to the same repository, tag and commit. The source text is `https://github.com/{repository}[.git]?rev={tag}#{commit}`.
-3. The tag resolves, through `git ls-remote` with annotated tags peeled, to the locked commit.
-
-The messages, with the label `evaluators.livingproof-evaluator-scenario`:
-
-- `{label}: tag is required`
-- `{label}: the verifier pyproject.toml does not request livingproof-evaluator-scenario`
-- `{label}: the verifier requests {repository}@{tag}, not the locked {repository}@{tag}`
-- `{label}: the verifier uv.lock does not resolve livingproof-evaluator-scenario`
-- `{label}: the verifier resolves {repository}@{tag}#{commit}, not the locked {repository}@{tag}#{commit}`
-- `{label}: cannot resolve tag {tag} of {repository}: {error}`
-- `{label}: tag {tag} is {resolved}, not the locked commit {recorded}`
-
-`lock --check` reaches the tag-resolution line only after `read_lock` has
-accepted a `vX.Y.Z` tag. An empty tag fails earlier with
-`{label}.tag must be a vX.Y.Z release tag (got {value})`. The workflow can still
-pass an empty tag into the same comparison: the plan output `evaluator-tag` is
-the pin's tag, or empty when the selected file has no tag.
-
-The plan step `Every ref is a released tag` runs that comparison when
-`evaluator-commit` is non-empty. It imports `capability_verifier.evaluator_pin`
-from this workflow's source (`workflow-src/src`) when that checkout is present,
-and from the locked verifier checkout otherwise. The scenario-evaluator job
-receives `evaluator-tag` and repeats the comparison in the verifier checkout.
-It then runs `uv sync --locked` in the evaluator checkout, puts `evaluator/src`
-and that checkout's site-packages on `PYTHONPATH` ahead of the verifier tree,
-and imports `livingproof_evaluator_scenario`. The import has to land under
-`evaluator/src`. Otherwise the job exits 1 with
-`livingproof_evaluator_scenario imported from {path}, not evaluator/src`.
-
-When `evaluator-commit` is empty, that job skips the pin comparison and imports
-through `PYTHONPATH=src` from the verifier checkout. A robot lock with no
-`evaluators` object takes that path.
+Each explicit declaration identifies its descriptor and immutable commit (or a
+release tag resolved to that commit). The installed package's `direct_url.json`
+must agree with the resolved source. There is no default evaluator and no
+verifier dependency pin used as an evaluator fallback. Caller lock validation
+continues to verify robot, configuration and generic release pins independently.
 
 <span id="caller-lock-on-the-robot-path"></span>
 
 ## A caller lock committed in the robot repository
 
 `caller-verification.lock.json` is the copy a caller run writes for
-`repin --check` and for the evaluator pin. A copy already committed in the
+`repin --check`. A copy already committed in the
 robot repository is a different thing. The plan step `Refs from verification.lock.json`
 treats it as follows.
 
@@ -849,58 +686,12 @@ existing robot `verification.lock.json` byte for byte.
 
 <span id="recorded-hashes"></span>
 
-## Integrity results
+## Evaluator outcomes
 
-`scenario.yml` does not run an integrity evaluator. An empty `evaluators` input,
-the default, produces no integrity result, no Run Integrity card, and no
-Scenario card. A caller that passes declaration lines runs
-`python -m capability_verifier.evaluators`.
-An integrity result document in the downloaded evaluator results is
-appended once to the `evaluator_results` list of the first trial result of
-the assessment run whose `run_id` is its `integrity.run.id`, the same list every
-other evaluator's results are in (#329). Each run shows only its own result, and a
-result whose run id names no assessment run attaches to no run. There is no
-separate integrity slot. It never
-changes the robot grade. A failed
-integrity result that names an assessment run marks each assessment run
-`INCONCLUSIVE`. A failed result that names no assessment run changes no run.
-
-Collecting result files does not invent `integrity_not_run`. The loader stores
-that record when a declared integrity evaluator fails or is refused, and marks each
-assessment run `INCONCLUSIVE`. The robot grade is stored as before and is not
-changed.
-
-The verifier writes no text into any report file. `report.md`, `report.html` and
-`report.txt` are the reporter's render, unchanged; what an evaluator shows, it
-declares through the evaluator contract.
-
-## Recordings in the scenario media job
-
-The `scenario-media` job runs the scenario evaluator on each trial's MCAP, read through that trial's
-binding file (media 2.1.0 and 2.2.0; this job does not read the 2.2.0 `robot_mcap` recording). It needs the `media` job, runs only when the lock pins the scenario
-evaluator by commit, and never holds up the report. The evaluator resolves every limit from the run's
-`manifest.json`; the job passes none, and a limit the manifest cannot give leaves its step
-`NOT_EVALUATED` (`missing_threshold`). Each result names the evaluator (id, version, and the pinned
-commit with a digest of its source). Its files go to the artifact `evaluator-results-livingproof-scenario-media-<configuration>`,
-which the report collects like the other evaluator results, so wall-contact steps and any
-`NOT_EVALUATED` step appear on the capability report.
-
-The job builds the evaluator at the lock's release, as `scenario-evaluator` does. `actions/checkout`
-fetches the locked commit shallow and without tags, which hatch-vcs builds as `0.1.dev1`, so
-`evaluator_pin --checkout evaluator` first fetches the locked tag into that checkout, after checking
-it names the locked commit, and only then runs `uv sync`. Before grading, the job refuses two things
-(exit 1, no results): an evaluator imported from anywhere but `evaluator/src` (a stale copy in the
-verifier environment), and a build whose `importlib.metadata` version is not the release the pin step
-printed ("reports ... not the locked ..."). So each result names the release, not `0.1.dev1`. The
-evaluator pin is `v1.5.3` (commit `ca9d337`), which is also the verifier's own pinned dependency
-(`pyproject.toml` and `uv.lock`); the media runner arrived in `v1.5.0` (commit `3fab127`),
-and a pin older than that leaves a `NO-MEDIA-RESULTS.txt` note instead. A run without a world
-document leaves one too. The job stops after 30 minutes. The collector leaves any result file that is not valid JSON (truncated, invalid or not
-UTF-8), from any evaluator, and any media result whose `media/thresholds.json` is missing, off the
-report. It names each one, with its reason, on stdout ("skipped (unusable result: ...)") and
-stderr, and in `evaluator-result-problems.txt` in the report directory, where each line names the
-evaluator (id and version, or "unknown" when the file cannot be read). It then carries on. A
-missing citation outside `media/`, and any altered or substituted one, still fails the collection.
+An empty declaration set writes no grade. The verifier records current-input
+integrity and operational refusals independently of evaluator judgments.
+Only explicitly declared grading evaluators may contribute robot decisions;
+non-grading evaluators cannot turn a missing grading verdict into PASS.
 
 ## Recorded hashes
 
@@ -970,3 +761,11 @@ The report job runs only when `verify` succeeded, which needs the evidence job, 
 run whose evidence step failed is already failed. An empty `evaluators` input does
 not run an integrity evaluator on that evidence, and it does not write a Run
 Integrity card.
+
+## Collection diagnostics
+
+The lower-level artifact collector leaves off any result file that is not valid JSON
+(truncated, invalid or not UTF-8). It writes a problems file where each line names
+the evaluator (id and version, or "unknown" when the file cannot be read). It does
+not make judgments. The declared execution path validates results before aggregation:
+a missing, refused or malformed expected grading result cannot yield a grade.

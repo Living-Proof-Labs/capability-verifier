@@ -8,12 +8,10 @@ no dev group, no editable install, and no repo ``src/`` on ``sys.path``.
 
     check_wheel_install.py
 
-Fetches the locked hallway and worlds catalogs when needed, builds the
-wheel, installs it into a temporary venv, imports every
-``capability_verifier`` module, checks that every package-data file under
-``src/capability_verifier`` is in the install (and that the refusal schema
-loads), and runs ``tools/verify_hallway.py`` on one hallway fixture and one
-corner fixture.
+Builds the wheel, installs it without overrides outside the checkout, checks
+imports and package data, verifies retained inputs, and executes a local Git
+fixture through the public declaration/install/result contract. The fixture
+verdicts exercise orchestration; they are not robot health judgments.
 """
 
 from __future__ import annotations
@@ -22,11 +20,13 @@ import os
 import subprocess
 import sys
 import tempfile
-import tomllib
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))  # bootstrap helper, never verifier source
+from uv_release_retry import run_with_archive_retry
+
 SRC = ROOT / "src" / "capability_verifier"
 PACKAGE = "capability_verifier"
 HALLWAY = ROOT / "tests" / "fixtures" / "hallway" / "evidence-2.0.0" / "manifest.json"
@@ -70,53 +70,16 @@ def build_wheel(dest: Path) -> Path:
     return wheels[0]
 
 
-def fetch_catalogs() -> None:
-    subprocess.run(
-        [sys.executable, str(ROOT / "tools" / "fetch_hallway_specs.py")],
-        cwd=ROOT,
-        check=True,
-    )
-
-
-def dependency_overrides(dest: Path) -> Path:
-    """The project's uv override-dependencies, as a requirements file.
-
-    ``livingproof-evaluator-scenario`` v1.5.3 requests the parameter package at
-    specs v2.2.0, and this verifier pins v2.3.0 (the bytes are identical).
-    Installing the wheel outside the repo would see both URLs unless the same
-    override in pyproject.toml is applied.
-    """
-    document = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    lines = document["tool"]["uv"]["override-dependencies"]
-    path = dest / "overrides.txt"
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return path
-
-
 def install_wheel(wheel: Path, venv: Path) -> Path:
     python = venv / "bin" / "python"
     subprocess.run(["uv", "venv", "-q", "--python", "3.12", str(venv)], check=True)
     env = os.environ.copy()
     env["VIRTUAL_ENV"] = str(venv)
     env.pop("PYTHONPATH", None)
-    overrides = dependency_overrides(venv)
     # Install from a directory that is not the repo, so uv does not read the
     # project's dev group or add the checkout as a source.
-    subprocess.run(
-        [
-            "uv",
-            "pip",
-            "install",
-            "--python",
-            str(python),
-            "--overrides",
-            str(overrides),
-            str(wheel),
-        ],
-        cwd=venv,
-        check=True,
-        env=env,
-    )
+    command = ["uv", "pip", "install", "--python", str(python), str(wheel)]
+    run_with_archive_retry(command, venv, env)
     return python
 
 
@@ -186,7 +149,7 @@ print("loaded", {REFUSAL_SCHEMA!r})
 
 
 def run_verify(python: Path, manifest: Path, out: Path) -> None:
-    # verify_hallway.py refuses an out path that already exists.
+    # The public command refuses an existing output directory.
     out.parent.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
@@ -194,12 +157,12 @@ def run_verify(python: Path, manifest: Path, out: Path) -> None:
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env.setdefault("LIVINGPROOF_VERIFIER_VERSION", "dev")
     subprocess.run(
-        [str(python), str(ROOT / "tools" / "verify_hallway.py"), str(manifest), str(out)],
+        [str(python), "-m", "capability_verifier.run", str(manifest), str(out)],
         cwd=out.parent,
         check=True,
         env=env,
     )
-    written = out / "verification.json"
+    written = out / "judgments.json"
     if not written.is_file():
         raise SystemExit(f"verify wrote no {written}")
     print(f"verified {manifest} -> {written}")
@@ -214,9 +177,22 @@ def main() -> None:
             raise SystemExit("wheel is missing package data: " + ", ".join(sorted(missing)))
         python = install_wheel(wheel, tmp / "venv")
         check_install(python, tmp / "venv")
-        fetch_catalogs()
         run_verify(python, HALLWAY, tmp / "out" / "hallway")
         run_verify(python, CORNER, tmp / "out" / "corner")
+        env = os.environ.copy()
+        env.pop("PYTHONPATH", None)
+        env["PYTHONNOUSERSITE"] = "1"
+        env.setdefault("LIVINGPROOF_VERIFIER_VERSION", "dev")
+        env.setdefault(
+            "SOURCE_COMMIT",
+            subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        )
+        subprocess.run(
+            [str(python), str(ROOT / "tools/consumer_smoke.py"), str(tmp / "consumer")],
+            cwd=tmp,
+            env=env,
+            check=True,
+        )
     print("wheel-install gate passed")
 
 

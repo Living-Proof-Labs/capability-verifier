@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-# Inside the released reporter container, or release runner (stdlib packaging only).
+# Prepared verifier runtime, or release runner (stdlib packaging only).
 version: '3'
 tasks:
   test:
+    desc: The old reporter-owned grading demo is retired; use current declared fixture smoke
     cmds:
-      - python tools/check_demo.py artifacts/demo-inputs artifacts/demo-runs --version "$DEMO_VERSION" --architecture "$DEMO_ARCH" --junit artifacts/archives.xml
+      - task -t Taskfile.runtime.yml consumer:smoke
   release:
     cmds:
       - python tools/run_archives.py release verified-runs release-runs --version "$RELEASE_TAG"
