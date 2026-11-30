@@ -24,7 +24,6 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      actions: read
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       digest: ${{ steps.seal.outputs.digest }}
@@ -99,6 +98,7 @@ jobs:
           runs-dir: artifacts/demo-action-report
           output-dir: artifacts/docs/html/reports
           site-url: https://docs.livingprooflabs.com/capability-verifier/
+          restore-history: 'false'
           upload-artifact: 'false'
       - name: Retain stable build verification evidence
         if: ${{ !cancelled() }}
