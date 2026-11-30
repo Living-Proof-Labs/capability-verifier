@@ -962,7 +962,7 @@ jobs:
           test "$DEPLOY_RESULT" = success
           test "$RELEASE_TAG" = "v$VERSION"
           test "$COMMIT" = "$GITHUB_SHA"
-      - uses: Living-Proof-Labs/.github/actions/post-release-check@v1.6.3
+      - uses: Living-Proof-Labs/.github/actions/post-release-check@v1.6.4
         with:
           version: ${{ needs.release.outputs.version }}
           commit: ${{ needs.release.outputs.commit }}
