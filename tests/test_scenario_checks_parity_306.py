@@ -91,12 +91,7 @@ def test_modules_read_data_files_next_to_themselves():
     assert "scenario_recorded_parameters.json" in _data_files_read_next_to_modules()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="PR 306 recheck High: the wheel (and `uv pip install .` in the hallway "
-    "image) omits scenario_recorded_parameters.json, so importing grades fails",
-)
+# PR 306 recheck High, fixed by main's `[tool.setuptools.package-data]` (*.json).
 def test_the_built_wheel_carries_every_data_file_the_modules_read(tmp_path):
     uv = shutil.which("uv")
     if uv is None:
