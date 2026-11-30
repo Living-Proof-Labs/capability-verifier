@@ -93,8 +93,7 @@ stop. Emergency stop is not universally equivalent to removing power.
 The manual embeds a demonstration `reports/` section built by
 [Verification Reports Action](https://github.com/Living-Proof-Labs/verification-reports-action)
 (`v6.1.0`) running the pinned Unitree G1 hallway demo with the hosted mock evaluators.
-Open the [embedded demo reports](https://docs.livingprooflabs.com/capability-verifier/reports/)
-or read [demo reports](docs/reports.md) for details and pull-request download instructions.
+Read [demo reports](docs/reports.md) for details and pull-request download instructions.
 
 <span id="documentation-preview"></span>
 
