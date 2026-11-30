@@ -3,7 +3,8 @@
 
 A result bound to a run by ``integrity.run.id`` goes only onto that run's first
 trial result. A result whose run id matches no run's ``run_id`` appears on no run
-(Rivet, 30 Nov). Both kinds can arrive together, and a failed bound result still
+(Rivet, 30 Nov). A failed unmatched result changes no run, not even to
+INCONCLUSIVE. Both kinds can arrive together, and a failed bound result still
 marks every run INCONCLUSIVE.
 """
 
@@ -12,7 +13,7 @@ from __future__ import annotations
 import copy
 
 import pytest
-from test_collect_integrity import _bundle, _integrity, _write
+from test_collect_integrity import _bundle, _integrity, _robot_grades, _write
 from test_integrity_once_per_run import _two_runs
 
 from capability_verifier import evaluators
@@ -71,3 +72,15 @@ def test_bound_and_unmatched_results_together(ok, how, tmp_path):
     assert _placed(bundle) == {"run-a": [BOUND], "run-b": []}
     conclusions = [run.get("conclusion") for run in bundle["assessment"]["runs"]]
     assert conclusions == ([None, None] if ok else ["INCONCLUSIVE", "INCONCLUSIVE"])
+
+
+@pytest.mark.parametrize("how", ["collected", "declared"])
+def test_a_failed_result_that_names_no_run_changes_no_run(how, tmp_path):
+    bundle = _two_runs(_bundle(tmp_path)[0])
+    grades = _robot_grades(bundle)
+    before = copy.deepcopy(bundle["assessment"]["runs"])
+    _place(bundle, [_document(UNBOUND, "no-such-run", ok=False)], tmp_path, how)
+    assert _placed(bundle) == {"run-a": [], "run-b": []}
+    assert bundle["assessment"]["runs"] == before
+    assert [run.get("conclusion") for run in bundle["assessment"]["runs"]] == [None, None]
+    assert _robot_grades(bundle) == grades
