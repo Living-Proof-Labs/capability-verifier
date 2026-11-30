@@ -862,7 +862,8 @@ other evaluator's results are in (#329). Each run shows only its own result, and
 result whose run id names no assessment run attaches to no run. There is no
 separate integrity slot. It never
 changes the robot grade. A failed
-integrity result marks each assessment run `INCONCLUSIVE`.
+integrity result that names an assessment run marks each assessment run
+`INCONCLUSIVE`. A failed result that names no assessment run changes no run.
 
 Collecting result files does not invent `integrity_not_run`. The loader stores
 that record when a declared integrity evaluator fails or is refused, and marks each

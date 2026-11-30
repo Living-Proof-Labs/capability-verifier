@@ -94,7 +94,8 @@ def test_a_bundle_with_no_trial_results_never_brings_back_the_slot(tmp_path):
     bundle["results"] = []
     for run in bundle["assessment"]["runs"]:
         run["result_ids"] = []
-    evaluators.PLACERS["integrity"](bundle, [_integrity(ID, ok=False)])
+    # The result names a run of this bundle; that run just has no trial to carry it.
+    evaluators.PLACERS["integrity"](bundle, [_bound("run-a", ok=False)])
     assert "integrity_results" not in bundle["assessment"]
     assert [run["conclusion"] for run in bundle["assessment"]["runs"]] == ["INCONCLUSIVE"] * 2
 
