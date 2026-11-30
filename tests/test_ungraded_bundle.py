@@ -190,6 +190,8 @@ def test_it_runs_as_a_module(tmp_path):
             "LIVINGPROOF_VERIFIER_VERSION": "dev",
             "SOURCE_COMMIT": COMMIT,
             "PATH": "/usr/bin:/bin",
+            # The Action runs the verifier from its checkout with PYTHONPATH=src.
+            "PYTHONPATH": str(Path(__file__).parents[1] / "src"),
         },
         capture_output=True,
         text=True,

@@ -902,6 +902,26 @@ stderr, and in `evaluator-result-problems.txt` in the report directory, where ea
 evaluator (id and version, or "unknown" when the file cannot be read). It then carries on. A
 missing citation outside `media/`, and any altered or substituted one, still fails the collection.
 
+## An ungraded bundle from a recording
+
+A recording with no simulator run, such as a placeholder recording, becomes a bundle with
+`python -m capability_verifier.ungraded_bundle MANIFEST IDENTITY OUT` (#340).
+
+- `MANIFEST` is the evidence manifest (`livingproof-hallway-evidence/2.0.0`). Only `format`
+  and `trials.results[]` (`index`, `path`, `sha256`) are read. Every listed file has to sit
+  inside the manifest's directory and match its digest.
+- `IDENTITY` is a JSON object the caller states: `run_id`, `spec` (`repository`, `tag`,
+  `commit`, `capability`, `revision`), `system` and `environment` (`id`, `version`). It is
+  checked against the bundle schema and copied as given.
+- `OUT` gets `manifest.json` (bundle 1.1.0) and `evidence/`. There is one result per trial,
+  with that trial's file as its evidence.
+
+Nothing is assessed. The bundle has no decision, no grade and no scenario assessment, and
+`assessment.decisions` is `[]`. The reporter requires a policy and an aggregation, so they
+are named `ungraded@1.0.0` and `none@1.0.0`. Declared evaluators run afterwards, and
+`collect.py` appends their results. A missing or changed file, an empty trial list, an
+unknown format or an identity that doesn't fit writes nothing and exits 1.
+
 ## Recorded hashes
 
 Record a hash, a commit or an image digest by running the command that computes
