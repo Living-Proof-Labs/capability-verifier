@@ -578,8 +578,8 @@ EVALUATOR_RUN_COPY = ROOT / "tests" / "fixtures" / "evaluators" / "run-integrity
 
 
 def test_docs_declare_the_released_evaluator_line_and_workflows_do_not():
-    for path in (ROOT / "README.md", ROOT / "docs" / "locks.md"):
-        assert EVALUATOR_RUN_LINE in path.read_text(encoding="utf-8"), path
+    # docs/ names no Run Integrity pin (#322); the README keeps the caller's example line.
+    assert EVALUATOR_RUN_LINE in (ROOT / "README.md").read_text(encoding="utf-8")
     for path in (ROOT / ".github" / "workflows").glob("*.yml"):
         assert EVALUATOR_RUN_LINE not in path.read_text(encoding="utf-8"), path
 

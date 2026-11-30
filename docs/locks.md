@@ -269,10 +269,8 @@ configuration sha256s.
 | `evaluators.livingproof-evaluator-scenario.tag` | `vX.Y.Z`. The tag must resolve to the locked commit. |
 | `evaluators.livingproof-evaluator-scenario.commit` | 40 lowercase hexadecimal characters |
 
-`evaluators.livingproof-evaluator-run` is optional. When present it is a
-tag-only pin: `repository` (`OWNER/NAME`) and `tag` (`vX.Y.Z`). There is
-no commit field. `scenario.yml` does not read this pin and does not run an
-evaluator from it. An empty `evaluators` input runs no integrity evaluator
+The lock pins no other evaluator. A caller declares evaluators with the
+declaration lines below. An empty `evaluators` input runs no integrity evaluator
 and writes no Run Integrity card and no Scenario card. A caller that wants
 either one passes a declaration line and runs
 `python -m capability_verifier.evaluators`.
@@ -284,7 +282,6 @@ either one passes a declaration line and runs
 
 ```text
 <owner>/<repo>@<ref>/<path>.json
-Living-Proof-Labs/livingproof-evaluator-run@v1.9.0/livingproof-evaluator.json
 Living-Proof-Labs/livingproof-evaluator-scenario@v1.6.0/livingproof-evaluator.json
 ```
 
