@@ -15,7 +15,7 @@ LINE = "fixture/grader@v1.0.0/livingproof-evaluator.json"
 
 
 def make_repository(work):
-    repo = work / "fixture-repository"
+    repo = work.resolve() / "fixture-repository"
     shutil.copytree(ROOT / "tests/fixtures/declared-grader", repo)
     for command in (
         ["git", "init", "-q"],
