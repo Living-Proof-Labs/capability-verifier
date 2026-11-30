@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The locked livingproof-capability-report is v3.26.1 and renders advisory facts.
+"""The locked livingproof-capability-report is v4.0.11 and renders advisory facts.
 
 This is the last step of livingproof-capability-report#140: the verifier lock
-picks up the reporter that shows descriptor.facts on a non-integrity card.
+picks up the reporter that shows descriptor.facts on a non-integrity card. v4.0.11
+is the first release with capability-report PR 259 and PR 262.
 """
 
 from __future__ import annotations
@@ -19,13 +20,13 @@ from livingproof_capability_report.core import load_bundle, render
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = Path(__file__).parent / "fixtures" / "g1-playground-bundle"
 REPORTER = "livingproof-capability-report"
-TAG = "v3.26.1"
-VERSION = "3.26.1"
+TAG = "v4.0.11"
+VERSION = "4.0.11"
 WHEEL = (
     "https://github.com/Living-Proof-Labs/livingproof-capability-report/releases/"
     f"download/{TAG}/livingproof_capability_report-{VERSION}-py3-none-any.whl"
 )
-WHEEL_SHA256 = "b1f0e7a9d52d1dd7e86e3d0f07c660d0f5a71db0adb185ad4047f06be549219e"
+WHEEL_SHA256 = "83f615419e5c73d775aaf230a4ee7e187ec0ebfa2961186ad8134e1be555ddc8"
 
 
 def _declared_url():
@@ -46,7 +47,7 @@ def _locked_package():
     return packages[0]
 
 
-def test_pyproject_lock_and_installed_reporter_are_v3_26_1():
+def test_pyproject_lock_and_installed_reporter_are_v4_0_11():
     assert _declared_url() == WHEEL
     package = _locked_package()
     assert package["version"] == VERSION

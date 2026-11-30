@@ -27,7 +27,7 @@ dev = [
     "pytest-bdd==8.1.0",
     "ruff==0.17.6",
     "zensical==0.0.73",
-    "livingproof-capability-report @ https://github.com/Living-Proof-Labs/livingproof-capability-report/releases/download/v3.26.1/livingproof_capability_report-3.26.1-py3-none-any.whl",
+    "livingproof-capability-report @ https://github.com/Living-Proof-Labs/livingproof-capability-report/releases/download/v4.0.11/livingproof_capability_report-4.0.11-py3-none-any.whl",
     "livingproof-common @ https://github.com/Living-Proof-Labs/livingproof-common/releases/download/v1.0.0/livingproof_common-1.0.0-py3-none-any.whl",
 ]
 
