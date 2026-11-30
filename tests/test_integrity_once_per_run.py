@@ -45,13 +45,22 @@ def _copies(bundle: dict) -> dict[str, int]:
     }
 
 
-def _place(bundle: dict, document: dict, tmp_path, how: str) -> None:
+def _bound(run_id: str, *, ok: bool) -> dict:
+    """A result for one run: it attaches only to the run its integrity.run.id names."""
+    document = _integrity(ID, ok=ok)
+    document["integrity"]["run"]["id"] = run_id
+    return document
+
+
+def _place(bundle: dict, document: dict | list[dict], tmp_path, how: str) -> None:
+    documents = document if isinstance(document, list) else [document]
     if how == "collected":
         downloads = tmp_path / "downloads"
-        _write(downloads, f"evaluator-results-{ID}-playground", document)
+        for index, item in enumerate(documents):
+            _write(downloads, f"evaluator-results-{ID}-playground-{index}", item)
         collect(bundle, downloads)
     else:
-        evaluators.PLACERS["integrity"](bundle, [copy.deepcopy(document)])
+        evaluators.PLACERS["integrity"](bundle, copy.deepcopy(documents))
 
 
 @pytest.mark.parametrize("how", ["collected", "declared"])
@@ -59,7 +68,7 @@ def _place(bundle: dict, document: dict, tmp_path, how: str) -> None:
 def test_each_run_gets_one_copy_on_its_first_trial(ok, how, tmp_path):
     bundle = _two_runs(_bundle(tmp_path)[0])
     grades = _robot_grades(bundle)
-    _place(bundle, _integrity(ID, ok=ok), tmp_path, how)
+    _place(bundle, [_bound("run-a", ok=ok), _bound("run-b", ok=ok)], tmp_path, how)
     assert "integrity_results" not in bundle["assessment"]
     first_trials = {run["result_ids"][0] for run in bundle["assessment"]["runs"]}
     assert len(first_trials) == 2
@@ -75,7 +84,7 @@ def test_runs_sharing_a_first_trial_store_it_once(tmp_path):
     bundle = _two_runs(_bundle(tmp_path)[0])
     runs = bundle["assessment"]["runs"]
     runs[1]["result_ids"] = [runs[0]["result_ids"][0], *runs[1]["result_ids"]]
-    evaluators.PLACERS["integrity"](bundle, [_integrity(ID, ok=True)])
+    evaluators.PLACERS["integrity"](bundle, [_bound("run-b", ok=True)])
     assert sum(_copies(bundle).values()) == 1
     assert _copies(bundle)[runs[0]["result_ids"][0]] == 1
 

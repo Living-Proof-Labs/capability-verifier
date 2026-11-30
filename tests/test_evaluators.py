@@ -1011,7 +1011,10 @@ def test_a_result_is_stored_by_id_and_grades_stay(tmp_path):
     grades = _robot_grades(bundle)
     manifest = directory / "manifest.json"
     manifest.write_text(json.dumps(bundle), encoding="utf-8")
-    payload = json.dumps(_result(_declared_result())).encode()
+    document = _result(_declared_result())
+    # A result attaches only to the run its integrity.run.id names (#329).
+    document["integrity"]["run"]["id"] = bundle["assessment"]["runs"][0]["run_id"]
+    payload = json.dumps(document).encode()
     records = run_lines(
         LINE + "\n",
         evidence=tmp_path / "evidence.json",

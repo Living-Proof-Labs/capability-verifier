@@ -17,6 +17,9 @@ from capability_verifier.collect import collect
 
 BUNDLE = Path(__file__).parent / "fixtures" / "g1-playground-bundle"
 WHEN = "2026-11-17T08:00:00Z"
+# The fixture bundle's one assessment run. An integrity result attaches only to the
+# run its integrity.run.id names (#329).
+PLAYGROUND_RUN = "walk-hallway-unitree-g1-playground-20261112T051141Z"
 
 
 def _bundle(tmp_path: Path) -> tuple[dict, Path]:
@@ -32,7 +35,7 @@ def _integrity(
     display_name: str = "Run Integrity",
 ) -> dict:
     run = {
-        "id": "example-run",
+        "id": PLAYGROUND_RUN,
         "test_system_status": "COMPLETED" if ok else "ERROR",
         "success": ok,
         "percentage": 100 if ok else 0,

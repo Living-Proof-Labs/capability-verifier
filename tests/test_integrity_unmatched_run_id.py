@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""An integrity result whose run id names no assessment run keeps Decision 1 (#329).
+"""An integrity result whose run id names no assessment run attaches to no run (#329).
 
 A result bound to a run by ``integrity.run.id`` goes only onto that run's first
-trial result. A result whose run id matches no run's ``run_id`` still goes once
-onto every run's first trial result. Both kinds can arrive together, and a
-failed result still marks every run INCONCLUSIVE.
+trial result. A result whose run id matches no run's ``run_id`` appears on no run
+(Rivet, 30 Nov). Both kinds can arrive together, and a failed bound result still
+marks every run INCONCLUSIVE.
 """
 
 from __future__ import annotations
@@ -52,10 +52,10 @@ def _placed(bundle: dict) -> dict[str, list[str]]:
 
 
 @pytest.mark.parametrize("how", ["collected", "declared"])
-def test_a_run_id_that_names_no_run_goes_on_every_run(how, tmp_path):
+def test_a_run_id_that_names_no_run_appears_on_no_run(how, tmp_path):
     bundle = _two_runs(_bundle(tmp_path)[0])
     _place(bundle, [_document(UNBOUND, "no-such-run", ok=True)], tmp_path, how)
-    assert _placed(bundle) == {"run-a": [UNBOUND], "run-b": [UNBOUND]}
+    assert _placed(bundle) == {"run-a": [], "run-b": []}
     assert "integrity_results" not in bundle["assessment"]
 
 
@@ -68,6 +68,6 @@ def test_bound_and_unmatched_results_together(ok, how, tmp_path):
         _document(UNBOUND, "no-such-run", ok=True),
     ]
     _place(bundle, documents, tmp_path, how)
-    assert _placed(bundle) == {"run-a": [BOUND, UNBOUND], "run-b": [UNBOUND]}
+    assert _placed(bundle) == {"run-a": [BOUND], "run-b": []}
     conclusions = [run.get("conclusion") for run in bundle["assessment"]["runs"]]
     assert conclusions == ([None, None] if ok else ["INCONCLUSIVE", "INCONCLUSIVE"])
