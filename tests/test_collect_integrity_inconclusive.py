@@ -13,7 +13,9 @@ import json
 import shutil
 from pathlib import Path
 
-from capability_verifier.collect import _integrity_failed, collect, integrity_report_lines
+from test_collect_integrity import stored_by_id
+
+from capability_verifier.collect import _integrity_failed, collect
 
 BUNDLE = Path(__file__).parent / "fixtures" / "g1-playground-bundle"
 FIXTURE = Path(__file__).parent / "fixtures" / "integrity-all-not-applicable" / "result.json"
@@ -89,9 +91,11 @@ def test_collect_leaves_robot_runs_ungraded_by_integrity(tmp_path):
     before = [dict(run) for run in bundle["assessment"]["runs"]]
     dest = tmp_path / "downloads" / "evaluator-results-livingproof-run-integrity-playground"
     dest.mkdir(parents=True)
-    shutil.copy(FIXTURE, dest / "result.json")
+    document = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    # A result attaches only to the run its integrity.run.id names (#329).
+    document["integrity"]["run"]["id"] = bundle["assessment"]["runs"][0]["run_id"]
+    (dest / "result.json").write_text(json.dumps(document), encoding="utf-8")
     collect(bundle, tmp_path / "downloads")
     assert bundle["assessment"]["runs"] == before
-    stored = bundle["assessment"]["integrity_results"]["livingproof-run-integrity"]
+    stored = stored_by_id(bundle)["livingproof-run-integrity"]
     assert _run(stored)["test_system_status"] == "INCONCLUSIVE"
-    assert "Run Integrity: INCONCLUSIVE" in integrity_report_lines(bundle)

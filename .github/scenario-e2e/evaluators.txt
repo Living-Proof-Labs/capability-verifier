@@ -1,4 +1,4 @@
+# livingproof-unitree-g1 v2.4.8 evaluators.yml lines this check declares (#323 dropped one the Action no longer runs).
 # This verifier refuses a world-graded run on Scenario v1.6.0, so the e2e line is v1.9.0.
 Living-Proof-Labs/livingproof-evaluator-scenario@v1.9.0/livingproof-evaluator.json
 Living-Proof-Labs/livingproof-evaluator-run@v1.12.0/livingproof-evaluator.json
-Living-Proof-Labs/livingproof-evaluator-health@v1.3.0/livingproof-evaluator.json

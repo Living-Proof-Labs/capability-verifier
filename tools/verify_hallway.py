@@ -303,7 +303,18 @@ def _export(
         with checkout(ROOT / ".specs-hallway", ROOT / ".worlds"):
             result = grades.verify(manifest_path)
     else:
-        result = grades.verify(manifest_path)  # raises ManifestError for JSON, fields, plan, trials
+        # Prefer catalogs next to this tool (a repo checkout or a wheel-install
+        # gate that fetched them here). Tests copy only tools/ into a temp tree;
+        # without a catalog there, repo_root() is the imported package's tree.
+        specs = ROOT / ".specs-hallway"
+        worlds = ROOT / ".worlds"
+        if specs.is_dir():
+            with checkout(specs, worlds if worlds.is_dir() else None):
+                result = grades.verify(manifest_path)
+        else:
+            result = grades.verify(
+                manifest_path
+            )  # raises ManifestError for JSON, fields, plan, trials
     if result["summary"]["grade"] == grades.UNSUPPORTED:
         # The reporter bundle has no UNSUPPORTED status. The published report is still written.
         evidence = json.loads(manifest_path.read_text())

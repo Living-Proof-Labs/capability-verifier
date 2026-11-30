@@ -336,11 +336,11 @@ jobs:
               raise SystemExit(f"engine digest {record['digest']!r} is not the pinned {record['locked_digest']}: {record.get('unavailable')}")
           PY
   release:
-    needs: [verify, report, report-results, documentation, devcontainer, verifier-image-record, real-report-arm64, scenario-e2e-check]
+    needs: [verify, report, report-results, documentation, devcontainer, verifier-image-record, real-report-arm64, scenario-e2e-check, wheel-install]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
-    uses: Living-Proof-Labs/collaboration-guidelines/.github/workflows/semantic-release.yml@v9.10.6
+    uses: Living-Proof-Labs/collaboration-guidelines/.github/workflows/semantic-release.yml@v9.12.0
     with:
       draft-release: true
   release-reports:
@@ -399,16 +399,18 @@ jobs:
         with:
           name: capability-reports-amd64-${{ github.sha }}
           path: reports
-      - name: Attach the verified reports to this producer release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.release.outputs.git-tag }}
-        run: |
-          (cd reports && sha256sum -c SHA256SUMS)
-          # Generic legacy report files remain available for existing links.
-          gh release upload "$RELEASE_TAG" reports/report.* reports/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
-          gh release upload "$RELEASE_TAG" release-runs/*.zip release-runs/CATALOG.md release-runs/BUNDLE-SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
-          gh release edit "$RELEASE_TAG" --draft=false --repo "$GITHUB_REPOSITORY"
+      - name: Verify report checksums before release publication
+        run: (cd reports && sha256sum -c SHA256SUMS)
+      - name: Attach verified reports, publish draft release, and verify public downloads
+        uses: Living-Proof-Labs/collaboration-guidelines/.github/actions/publish-draft-release@v9.12.0
+        with:
+          tag: ${{ needs.release.outputs.git-tag }}
+          assets: |
+            reports/report.*
+            reports/SHA256SUMS
+            release-runs/*.zip
+            release-runs/CATALOG.md
+            release-runs/BUNDLE-SHA256SUMS
 
   hallway-image-tag:
     # Version tags are never retagged: an existing image:<version> fails the release. Only an
@@ -844,13 +846,31 @@ jobs:
             --expected .github/scenario-e2e/expected.json \
             --artifacts artifacts \
             --result "$SCENARIO_E2E_RESULT"
+
+  wheel-install:
+    name: Install the wheel and verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      - name: Build the wheel, install it, import every module, and verify
+        env:
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          LIVINGPROOF_VERIFIER_VERSION: dev
+        run: python3 .github/scripts/check_wheel_install.py
   verification-gate:
     name: Repository verification gate
     # Always runs, so a failed or cancelled job still reports this required check.
     # Only the skips listed per event in ALLOWED_SKIPS pass; every other job must succeed.
     # Adding a verification job to this workflow requires adding it to `needs` here.
     if: always()
-    needs: [devcontainer, verify, real-report-arm64, report, report-results, verifier-image-record, documentation, hallway-image-pr, scenario-e2e-plan, scenario-e2e, scenario-e2e-check]
+    needs: [devcontainer, verify, real-report-arm64, report, report-results, verifier-image-record, documentation, hallway-image-pr, scenario-e2e-plan, scenario-e2e, scenario-e2e-check, wheel-install]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: {}
@@ -944,7 +964,7 @@ jobs:
           test "$DEPLOY_RESULT" = success
           test "$RELEASE_TAG" = "v$VERSION"
           test "$COMMIT" = "$GITHUB_SHA"
-      - uses: Living-Proof-Labs/.github/actions/post-release-check@v1.6.2
+      - uses: Living-Proof-Labs/.github/actions/post-release-check@v1.6.5
         with:
           version: ${{ needs.release.outputs.version }}
           commit: ${{ needs.release.outputs.commit }}

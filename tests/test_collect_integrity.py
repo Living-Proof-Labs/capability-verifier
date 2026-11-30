@@ -2,8 +2,8 @@
 """Run-level integrity results (livingproof-evaluator-run#3 wiring).
 
 The collector used to append only by scenario.trial_id, so an integrity
-result was skipped. Results are keyed by evaluator.id; more than one
-integrity evaluator per run is kept. A failure marks the run INCONCLUSIVE
+result was skipped. Results are stored in the ordinary evaluator results (#329);
+more than one integrity evaluator per run is kept. A failure marks the run INCONCLUSIVE
 and never changes the robot grade.
 """
 
@@ -17,6 +17,9 @@ from capability_verifier.collect import collect
 
 BUNDLE = Path(__file__).parent / "fixtures" / "g1-playground-bundle"
 WHEN = "2026-11-17T08:00:00Z"
+# The fixture bundle's one assessment run. An integrity result attaches only to the
+# run its integrity.run.id names (#329).
+PLAYGROUND_RUN = "walk-hallway-unitree-g1-playground-20261112T051141Z"
 
 
 def _bundle(tmp_path: Path) -> tuple[dict, Path]:
@@ -32,7 +35,7 @@ def _integrity(
     display_name: str = "Run Integrity",
 ) -> dict:
     run = {
-        "id": "example-run",
+        "id": PLAYGROUND_RUN,
         "test_system_status": "COMPLETED" if ok else "ERROR",
         "success": ok,
         "percentage": 100 if ok else 0,
@@ -72,6 +75,17 @@ def _write(directory: Path, name: str, document: dict) -> None:
     (dest / "result.json").write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
 
 
+def stored_by_id(bundle: dict) -> dict:
+    """Run-level results in the ordinary per-trial lists, keyed by evaluator.id (#329)."""
+    assert "integrity_results" not in (bundle.get("assessment") or {})
+    found = {}
+    for result in bundle["results"]:
+        for document in result.get("evaluator_results") or []:
+            if document.get("evaluator", {}).get("kind") == "integrity":
+                found[document["evaluator"]["id"]] = document
+    return found
+
+
 def _robot_grades(bundle: dict) -> tuple:
     runs = bundle["assessment"]["runs"]
     return (
@@ -93,14 +107,11 @@ def test_integrity_failure_is_inconclusive_and_leaves_the_robot_grade(tmp_path):
     )
     collect(bundle, downloads)
     assert _robot_grades(bundle) == grades
-    stored = bundle["assessment"]["integrity_results"]
+    stored = stored_by_id(bundle)
     assert stored["livingproof-run-integrity"]["integrity"]["run"]["test_system_status"] == "ERROR"
     for run in bundle["assessment"]["runs"]:
         assert run["conclusion"] == "INCONCLUSIVE"
         assert run["grade"] == "PASS"
-    from capability_verifier.collect import integrity_report_lines
-
-    assert "Run Integrity: can't be trusted" in integrity_report_lines(bundle)
 
 
 def test_two_integrity_evaluators_are_both_kept(tmp_path):
@@ -119,15 +130,10 @@ def test_two_integrity_evaluators_are_both_kept(tmp_path):
     )
     collect(bundle, downloads)
     assert _robot_grades(bundle) == grades
-    stored = bundle["assessment"]["integrity_results"]
+    stored = stored_by_id(bundle)
     assert set(stored) == {"livingproof-run-integrity", "example-pins"}
     assert stored["livingproof-run-integrity"]["evaluator"]["id"] == "livingproof-run-integrity"
     assert stored["example-pins"]["evaluator"]["id"] == "example-pins"
     for run in bundle["assessment"]["runs"]:
         assert "conclusion" not in run
         assert run["grade"] == "PASS"
-    from capability_verifier.collect import integrity_report_lines
-
-    lines = integrity_report_lines(bundle)
-    assert "Run Integrity: can be trusted" in lines
-    assert "Pins: can be trusted" in lines

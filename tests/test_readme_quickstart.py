@@ -55,7 +55,12 @@ def test_every_published_release_ran_task_demo_in_its_own_run():
     publish = jobs["release-reports"]
     assert "verify" in publish["needs"]
     assert "needs.verify.result == 'success'" in publish["if"]
-    assert any("--draft=false" in (step.get("run") or "") for step in publish["steps"])
+    assert any(
+        str(step.get("uses", "")).startswith(
+            "Living-Proof-Labs/collaboration-guidelines/.github/actions/publish-draft-release@"
+        )
+        for step in publish["steps"]
+    )
     assert "Verify and release" in QUICKSTART
     assert "task demo" in QUICKSTART
 

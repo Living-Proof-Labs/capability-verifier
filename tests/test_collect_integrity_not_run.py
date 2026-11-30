@@ -11,9 +11,9 @@ from __future__ import annotations
 import json
 
 from test_collect_cli import CITED, _layout
-from test_collect_integrity import _bundle, _integrity, _robot_grades, _write
+from test_collect_integrity import _bundle, _integrity, _robot_grades, _write, stored_by_id
 
-from capability_verifier.collect import collect, integrity_report_lines, main
+from capability_verifier.collect import collect, main
 
 
 def test_a_result_document_is_stored_and_not_called_not_run(tmp_path):
@@ -27,7 +27,7 @@ def test_a_result_document_is_stored_and_not_called_not_run(tmp_path):
     )
     collect(bundle, downloads)
     assert "integrity_not_run" not in bundle["assessment"]
-    assert integrity_report_lines(bundle) == ["Run Integrity: can be trusted"]
+    assert "example-integrity" in stored_by_id(bundle)
     assert _robot_grades(bundle) == grades
 
 
@@ -38,7 +38,6 @@ def test_without_a_result_document_nothing_is_stored(tmp_path):
     downloads.mkdir()
     collect(bundle, downloads)
     assert json.dumps(bundle, sort_keys=True) == before
-    assert integrity_report_lines(bundle) == []
 
 
 def test_the_command_ignores_a_job_result_variable(tmp_path, monkeypatch):

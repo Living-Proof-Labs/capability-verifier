@@ -12,12 +12,11 @@ from pathlib import Path
 
 import pytest
 import yaml
-from test_collect_integrity import _bundle, _robot_grades
+from test_collect_integrity import _bundle, _robot_grades, stored_by_id
 
 from capability_verifier.collect import (
     _attach_not_run,
     collect,
-    integrity_report_lines,
 )
 from capability_verifier.evaluator_contract import CONTRACT
 from capability_verifier.evaluators import (
@@ -49,6 +48,12 @@ FORBIDDEN = (
     "run_integrity",
     "Run Integrity",
 )
+
+
+def _integrity_state(bundle: dict) -> tuple:
+    """The stored integrity results and not-run record (what an integrity evaluator left)."""
+    assessment = bundle.get("assessment", {})
+    return stored_by_id(bundle), assessment.get("integrity_not_run")
 
 
 def _implementation():
@@ -573,8 +578,8 @@ EVALUATOR_RUN_COPY = ROOT / "tests" / "fixtures" / "evaluators" / "run-integrity
 
 
 def test_docs_declare_the_released_evaluator_line_and_workflows_do_not():
-    for path in (ROOT / "README.md", ROOT / "docs" / "locks.md"):
-        assert EVALUATOR_RUN_LINE in path.read_text(encoding="utf-8"), path
+    # docs/ names no Run Integrity pin (#322); the README keeps the caller's example line.
+    assert EVALUATOR_RUN_LINE in (ROOT / "README.md").read_text(encoding="utf-8")
     for path in (ROOT / ".github" / "workflows").glob("*.yml"):
         assert EVALUATOR_RUN_LINE not in path.read_text(encoding="utf-8"), path
 
@@ -1006,7 +1011,10 @@ def test_a_result_is_stored_by_id_and_grades_stay(tmp_path):
     grades = _robot_grades(bundle)
     manifest = directory / "manifest.json"
     manifest.write_text(json.dumps(bundle), encoding="utf-8")
-    payload = json.dumps(_result(_declared_result())).encode()
+    document = _result(_declared_result())
+    # A result attaches only to the run its integrity.run.id names (#329).
+    document["integrity"]["run"]["id"] = bundle["assessment"]["runs"][0]["run_id"]
+    payload = json.dumps(document).encode()
     records = run_lines(
         LINE + "\n",
         evidence=tmp_path / "evidence.json",
@@ -1020,9 +1028,7 @@ def test_a_result_is_stored_by_id_and_grades_stay(tmp_path):
     )
     stored = json.loads(manifest.read_text())
     assert records[0].outcome == "result"
-    assert stored["assessment"]["integrity_results"]["example-integrity"]["evaluator"]["id"] == (
-        "example-integrity"
-    )
+    assert stored_by_id(stored)["example-integrity"]["evaluator"]["id"] == "example-integrity"
     assert _robot_grades(stored) == grades
     assert "integrity_not_run" not in stored["assessment"]
 
@@ -1172,7 +1178,7 @@ def test_source_does_not_name_health():
 def test_an_advisory_result_is_stored_by_id_and_leaves_grade_and_integrity(tmp_path):
     bundle, directory = _bundle(tmp_path)
     grades = _robot_grades(bundle)
-    lines = integrity_report_lines(bundle)
+    lines = _integrity_state(bundle)
     conclusions = _conclusions(bundle)
     integrity = bundle["assessment"].get("integrity_results")
     manifest = directory / "manifest.json"
@@ -1207,7 +1213,7 @@ def test_an_advisory_result_is_stored_by_id_and_leaves_grade_and_integrity(tmp_p
     assert provenance["outcome"] == "result"
     assert _robot_grades(stored) == grades
     assert stored["assessment"].get("integrity_results") == integrity
-    assert integrity_report_lines(stored) == lines
+    assert _integrity_state(stored) == lines
     assert _conclusions(stored) == conclusions
 
 
@@ -1226,7 +1232,7 @@ def test_a_failed_or_refused_advisory_records_not_run_and_provenance(
     descriptor["package"] = {"name": "pack-temperature"}
     bundle, directory = _bundle(tmp_path)
     grades = _robot_grades(bundle)
-    lines = integrity_report_lines(bundle)
+    lines = _integrity_state(bundle)
     conclusions = _conclusions(bundle)
     manifest = directory / "manifest.json"
     manifest.write_text(json.dumps(bundle), encoding="utf-8")
@@ -1247,7 +1253,7 @@ def test_a_failed_or_refused_advisory_records_not_run_and_provenance(
     assert "integrity_not_run" not in stored["assessment"]
     assert "integrity_results" not in stored["assessment"]
     assert _robot_grades(stored) == grades
-    assert integrity_report_lines(stored) == lines
+    assert _integrity_state(stored) == lines
     assert _conclusions(stored) == conclusions
 
 
@@ -1541,7 +1547,7 @@ def _advisory_cli(tmp_path, monkeypatch, writer, *, report_dir=None):
     bundle, directory = _bundle(tmp_path)
     grades = _robot_grades(bundle)
     conclusions = _conclusions(bundle)
-    lines = integrity_report_lines(bundle)
+    lines = _integrity_state(bundle)
     manifest = directory / "manifest.json"
     manifest.write_text(json.dumps(bundle), encoding="utf-8")
     lines_file = tmp_path / "lines.txt"
@@ -1616,7 +1622,7 @@ def test_a_tampered_details_file_refuses_only_that_evaluator(tmp_path, monkeypat
     assert "integrity_results" not in stored["assessment"]
     assert _robot_grades(stored) == grades
     assert _conclusions(stored) == conclusions
-    assert integrity_report_lines(stored) == lines
+    assert _integrity_state(stored) == lines
     assert not (report / "health.json").exists()
 
 
@@ -1636,7 +1642,7 @@ def test_a_missing_details_file_refuses_only_that_evaluator(tmp_path, monkeypatc
     assert "advisory_provenance" not in stored["assessment"]
     assert _robot_grades(stored) == grades
     assert _conclusions(stored) == conclusions
-    assert integrity_report_lines(stored) == lines
+    assert _integrity_state(stored) == lines
 
 
 def test_report_dir_copies_a_verified_details_file(tmp_path, monkeypatch):
@@ -1698,7 +1704,7 @@ def _unchanged(stored, grades, conclusions, lines):
     assert "integrity_results" not in stored["assessment"]
     assert _robot_grades(stored) == grades
     assert _conclusions(stored) == conclusions
-    assert integrity_report_lines(stored) == lines
+    assert _integrity_state(stored) == lines
 
 
 def test_a_different_report_file_refuses_only_that_evaluator(tmp_path, monkeypatch):
@@ -1780,7 +1786,7 @@ def test_two_advisors_citing_one_path_refuse_only_the_second(tmp_path, monkeypat
     bundle, directory = _bundle(tmp_path)
     grades = _robot_grades(bundle)
     conclusions = _conclusions(bundle)
-    lines = integrity_report_lines(bundle)
+    lines = _integrity_state(bundle)
     manifest = directory / "manifest.json"
     manifest.write_text(json.dumps(bundle), encoding="utf-8")
     lines_file = tmp_path / "lines.txt"

@@ -270,10 +270,8 @@ configuration sha256s.
 | `evaluators.livingproof-evaluator-scenario.tag` | Optional. When the pin is present, `vX.Y.Z`. The tag must resolve to the locked commit. |
 | `evaluators.livingproof-evaluator-scenario.commit` | Optional. When the pin is present, 40 lowercase hexadecimal characters. |
 
-`evaluators.livingproof-evaluator-run` is optional. When present it is a
-tag-only pin: `repository` (`OWNER/NAME`) and `tag` (`vX.Y.Z`). There is
-no commit field. `scenario.yml` does not read this pin and does not run an
-evaluator from it. An empty `evaluators` input runs no integrity evaluator
+The lock pins no other evaluator. A caller declares evaluators with the
+declaration lines below. An empty `evaluators` input runs no integrity evaluator
 and writes no Run Integrity card and no Scenario card. A caller that wants
 either one passes a declaration line and runs
 `python -m capability_verifier.evaluators`.
@@ -285,7 +283,6 @@ either one passes a declaration line and runs
 
 ```text
 <owner>/<repo>@<ref>/<path>.json
-Living-Proof-Labs/livingproof-evaluator-run@v1.9.0/livingproof-evaluator.json
 Living-Proof-Labs/livingproof-evaluator-scenario@v1.9.0/livingproof-evaluator.json
 ```
 
@@ -325,15 +322,19 @@ Other kinds are still run by the caller with
 and validates each descriptor, and `run` installs that commit and executes it.
 Results are attached by kind. A scenario trial's results are the per-trial
 files in `{result_dir}`, which the report job collects from the same
-artifact pattern as the hardcoded scenario job. An `integrity` result is stored at
-`assessment.integrity_results[<id>]`. An `advisory` result is stored at
+artifact pattern as the hardcoded scenario job. An `integrity` result is
+appended once to the `evaluator_results` list of the first trial result of
+the assessment run whose `run_id` is its `integrity.run.id`, the same list every
+other evaluator's results are in. A result whose run id names no assessment run
+attaches to no run.
+An `advisory` result is stored at
 `assessment.advisory_results[<id>]`. The value is the result document, one
-per evaluator id, the same shape as an integrity result. Each advisory
+per evaluator id. Each advisory
 record, with or without a result, is also stored at
 `assessment.advisory_provenance[<id>]` as the loader record: `line`, `repo`,
 `ref`, `commit`, `descriptor_sha256`, `package_name`, `installed_version`,
 `exit_code`, and `outcome`. Advisory results do not grade and do not change
-`integrity_results`, the integrity lines, or any run conclusion. When an
+integrity results or any run conclusion. When an
 advisory record's outcome is `failure` or `refused`,
 `assessment.advisory_not_run[<id>]` is `{"outcome": <outcome>, "reason": <note>}`.
 `repo` is `owner/name`, `ref` is a `vX.Y.Z` tag or a 40-character commit,
@@ -845,56 +846,23 @@ existing robot `verification.lock.json` byte for byte.
 the default, produces no integrity result, no Run Integrity card, and no
 Scenario card. A caller that passes declaration lines runs
 `python -m capability_verifier.evaluators`.
-An integrity result document in the downloaded evaluator results is stored at
-`assessment.integrity_results[<id>]` and shown next to the verdict. It never
-changes the robot grade. A failed integrity result marks each assessment run
-`INCONCLUSIVE`.
+An integrity result document in the downloaded evaluator results is
+appended once to the `evaluator_results` list of the first trial result of
+the assessment run whose `run_id` is its `integrity.run.id`, the same list every
+other evaluator's results are in (#329). Each run shows only its own result, and a
+result whose run id names no assessment run attaches to no run. There is no
+separate integrity slot. It never
+changes the robot grade. A failed
+integrity result marks each assessment run `INCONCLUSIVE`.
 
 Collecting result files does not invent `integrity_not_run`. The loader stores
-that record when a declared integrity evaluator fails or is refused, marks each
-assessment run `INCONCLUSIVE`, and the reports show `Run Integrity: REFUSED` or
-`Run Integrity: NOT RUN (...)`. The robot grade is stored as before and is not
-changed. The reason is the note the loader kept.
+that record when a declared integrity evaluator fails or is refused, and marks each
+assessment run `INCONCLUSIVE`. The robot grade is stored as before and is not
+changed.
 
-The integrity line sits with the verdict in every format, never after the footer: in `report.md`
-and `report.txt` right after the verdict line (the reporter words it `...; overall PASS. 100% required.`
-with trial counts, or `...: overall PASS.` without; both are matched), and in `report.html` right after each
-"Stored overall status" line, with the same weight. It uses one of four labels, which change only
-how the result is shown and never what is stored:
-
-| Label | When | Stored as |
-| --- | --- | --- |
-| `can be trusted` | the evaluator ran and the check passed | `test_system_status` `COMPLETED` |
-| `can't be trusted` | the evaluator ran and the check failed | `ERROR` (or `success: false`) |
-| `REFUSED: <message>` | the loader recorded a refusal; the reason is its note | `assessment.integrity_not_run` with `refused: true` |
-| `NOT RUN (<job result>)` | the loader recorded a missing result that was not a refusal | `assessment.integrity_not_run` |
-
-Any other stored status (`INCONCLUSIVE`, or one a later evaluator adds) is shown as it is. A
-passing line reads `Run Integrity: can be trusted`, the same words as the reporter's Run
-Integrity panel. A refusal and a failure that left no result read
-differently because the loader's note is the reason. The reason ends in a full
-stop before "The run is INCONCLUSIVE", and is backslash-escaped in `report.md` and HTML-escaped in
-`report.html`; `report.txt` shows it as it is. Markdown escaping covers backslash, backtick,
-asterisk, underscore, tilde, ampersand, brackets, and pipe, so emphasis, a labelled link, and an
-HTML entity in a refusal stay plain text. Angle brackets are written `&lt;` and `&gt;`, not with a
-backslash, so a tag cannot open even when it is placed straight after an address. Only the span
-GitHub's Markdown will actually auto-link is left as written: `http`, `https`, `ftp`, or `www`,
-in any letter case for the scheme. `_`, `&` and `~` stay in that link and in the visible address,
-including a query string and a fragment. Trailing punctuation cmark removes from that link
-(`?!.,:*_~'"`, an unbalanced `)`, a trailing `&name;`) is not left raw when it contains `*`, `_`
-or `~`. The address is then written as an angle autolink, `<https://e.com/a>`, and the trimmed
-mark is backslash-escaped (`\~`, `\*`, `\_`), so the href is the address, the character is the
-ASCII mark, and it cannot strike a word such as PASSED. A `www.` address has no scheme, so it
-is not wrapped; the dot is escaped and any `://` in that escaped text is written `:\/\/`, so
-cmark cannot link it again. Those brackets are the only raw `<` and `>` written for a refusal,
-and only around an address with no whitespace or control character. Inside them, `&` is `&amp;`.
-Whitespace that ends an address is the ASCII set cmark uses (space, tab, line feed, carriage
-return), not a non-breaking space. An `https://` run that is not a real link, such as
-`https://*bold*`, is still escaped. `report.html` HTML-escapes the original line once, so `&` is
-`&amp;` and is not escaped again. The reporter has no integrity input,
-so the workflow places the lines after rendering
-(`collect.py --place-integrity reports`) and before it writes `SHA256SUMS`, so
-the sums cover the edited files. The reporter's own grade line is unchanged.
+The verifier writes no text into any report file. `report.md`, `report.html` and
+`report.txt` are the reporter's render, unchanged; what an evaluator shows, it
+declares through the evaluator contract.
 
 ## Recordings in the scenario media job
 

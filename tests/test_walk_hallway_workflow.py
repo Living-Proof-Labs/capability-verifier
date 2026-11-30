@@ -629,9 +629,26 @@ def test_media_is_skipped_not_failed_for_robots_before_the_repin(tmp_path):
 
 
 def test_release_uploads_replace_assets_so_a_rerun_still_publishes():
-    verify = (Path(__file__).parents[1] / ".github/workflows/verify.yml").read_text()
-    uploads = [line for line in verify.splitlines() if "gh release upload" in line]
-    assert uploads and all("--clobber" in line for line in uploads)
+    import yaml
+
+    jobs = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/verify.yml").read_text())[
+        "jobs"
+    ]
+    publish_steps = [
+        step
+        for step in jobs["release-reports"]["steps"]
+        if str(step.get("uses", "")).startswith(
+            "Living-Proof-Labs/collaboration-guidelines/.github/actions/publish-draft-release@"
+        )
+    ]
+    assert len(publish_steps) == 1
+    assert publish_steps[0]["with"]["assets"].split() == [
+        "reports/report.*",
+        "reports/SHA256SUMS",
+        "release-runs/*.zip",
+        "release-runs/CATALOG.md",
+        "release-runs/BUNDLE-SHA256SUMS",
+    ]
 
 
 def _step(name):

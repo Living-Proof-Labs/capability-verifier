@@ -8,13 +8,9 @@ import json
 from pathlib import Path
 
 import pytest
-from test_collect_integrity import _bundle, _integrity, _robot_grades, _write
+from test_collect_integrity import _bundle, _integrity, _robot_grades, _write, stored_by_id
 
-from capability_verifier.collect import (
-    DetailsCitationError,
-    collect,
-    integrity_report_lines,
-)
+from capability_verifier.collect import DetailsCitationError, collect
 
 ADVISORY = Path(__file__).parent / "fixtures" / "advisory" / "battery-thermal"
 NOTES = (ADVISORY / "notes.txt").read_bytes()
@@ -48,7 +44,7 @@ def test_a_bundle_with_no_advisory_evaluator_has_no_advisory_results(tmp_path):
         _integrity("livingproof-run-integrity", ok=True),
     )
     collect(bundle, downloads)
-    assert "integrity_results" in bundle["assessment"]
+    assert "livingproof-run-integrity" in stored_by_id(bundle)
     for key in ("advisory_results", "advisory_provenance", "advisory_not_run"):
         assert key not in bundle["assessment"]
 
@@ -56,7 +52,6 @@ def test_a_bundle_with_no_advisory_evaluator_has_no_advisory_results(tmp_path):
 def test_a_cited_details_file_is_copied_and_does_not_grade(tmp_path):
     bundle, _ = _bundle(tmp_path)
     grades = _robot_grades(bundle)
-    lines = integrity_report_lines(bundle)
     integrity = bundle["assessment"].get("integrity_results")
     conclusions = [run.get("conclusion") for run in bundle["assessment"]["runs"]]
     document = _document()
@@ -73,7 +68,6 @@ def test_a_cited_details_file_is_copied_and_does_not_grade(tmp_path):
     assert placed["advisory"]["details_file"]["uri"] == "notes.txt"
     assert _robot_grades(bundle) == grades
     assert bundle["assessment"].get("integrity_results") == integrity
-    assert integrity_report_lines(bundle) == lines
     assert [run.get("conclusion") for run in bundle["assessment"]["runs"]] == conclusions
 
 
