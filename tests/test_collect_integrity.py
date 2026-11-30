@@ -2,8 +2,8 @@
 """Run-level integrity results (livingproof-evaluator-run#3 wiring).
 
 The collector used to append only by scenario.trial_id, so an integrity
-result was skipped. Results are keyed by evaluator.id; more than one
-integrity evaluator per run is kept. A failure marks the run INCONCLUSIVE
+result was skipped. Results are stored in the ordinary evaluator results (#329);
+more than one integrity evaluator per run is kept. A failure marks the run INCONCLUSIVE
 and never changes the robot grade.
 """
 
@@ -72,6 +72,17 @@ def _write(directory: Path, name: str, document: dict) -> None:
     (dest / "result.json").write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
 
 
+def stored_by_id(bundle: dict) -> dict:
+    """Run-level results in the ordinary per-trial lists, keyed by evaluator.id (#329)."""
+    assert "integrity_results" not in (bundle.get("assessment") or {})
+    found = {}
+    for result in bundle["results"]:
+        for document in result.get("evaluator_results") or []:
+            if document.get("evaluator", {}).get("kind") == "integrity":
+                found[document["evaluator"]["id"]] = document
+    return found
+
+
 def _robot_grades(bundle: dict) -> tuple:
     runs = bundle["assessment"]["runs"]
     return (
@@ -93,7 +104,7 @@ def test_integrity_failure_is_inconclusive_and_leaves_the_robot_grade(tmp_path):
     )
     collect(bundle, downloads)
     assert _robot_grades(bundle) == grades
-    stored = bundle["assessment"]["integrity_results"]
+    stored = stored_by_id(bundle)
     assert stored["livingproof-run-integrity"]["integrity"]["run"]["test_system_status"] == "ERROR"
     for run in bundle["assessment"]["runs"]:
         assert run["conclusion"] == "INCONCLUSIVE"
@@ -116,7 +127,7 @@ def test_two_integrity_evaluators_are_both_kept(tmp_path):
     )
     collect(bundle, downloads)
     assert _robot_grades(bundle) == grades
-    stored = bundle["assessment"]["integrity_results"]
+    stored = stored_by_id(bundle)
     assert set(stored) == {"livingproof-run-integrity", "example-pins"}
     assert stored["livingproof-run-integrity"]["evaluator"]["id"] == "livingproof-run-integrity"
     assert stored["example-pins"]["evaluator"]["id"] == "example-pins"

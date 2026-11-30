@@ -5,15 +5,16 @@ Each file whose ``format`` is ``livingproof-evaluator-result/1.*`` is appended
 whole to the trial named by ``scenario.trial_id``. Documents are not merged
 with each other. The report groups them by ``evaluator.id``.
 
-A result whose ``evaluator.kind`` is ``integrity`` is run-level: it is stored
-on the assessment, keyed by ``evaluator.id``. More than one integrity
-evaluator per run is kept. A failed integrity result marks each assessment
-run ``INCONCLUSIVE`` and never changes the robot grade.
+A result whose ``evaluator.kind`` is ``integrity`` is run-level. It is appended
+once to the ``evaluator_results`` list of the first trial result of each
+assessment run, the same list every other evaluator's results are in (#329).
+More than one integrity evaluator per run is kept. A failed integrity result
+marks each assessment run ``INCONCLUSIVE`` and never changes the robot grade.
 
-A result whose ``evaluator.kind`` is ``advisory`` is stored the same way, at
+A result whose ``evaluator.kind`` is ``advisory`` is stored at
 ``assessment.advisory_results[<evaluator.id>]``. The value is that result
 document. Advisory results never grade, and they never change
-``integrity_results`` or any run conclusion. The loader
+integrity results or any run conclusion. The loader
 also stores ``assessment.advisory_provenance[<id>]`` for each advisory record,
 and ``assessment.advisory_not_run[<id>]`` when that record failed or was
 refused. A bundle with no advisory evaluator has none of those three keys.
@@ -134,8 +135,8 @@ def collect(
     belongs to another configuration. It is left untouched. Documents that do
     match are appended whole and are not merged with each other.
 
-    An integrity result has no trial id. It is kept on
-    ``assessment.integrity_results``, keyed by ``evaluator.id``.
+    An integrity result has no trial id. It is appended to the ordinary
+    ``evaluator_results`` list of each assessment run's first trial result.
 
     An advisory result is kept on ``assessment.advisory_results``, keyed by
     ``evaluator.id``. It does not grade. A cited ``advisory.details_file`` is
@@ -520,30 +521,57 @@ def _integrity_failed(document: dict) -> bool:
     return isinstance(status, str) and status != "COMPLETED"
 
 
+def _integrity_targets(bundle: dict) -> list[dict]:
+    """The trial results a run-level result is appended to: one per assessment run.
+
+    Each assessment run gets the result once, on its first listed trial result,
+    so the reporter reads it from the same list as every other evaluator's.
+    A bundle with no assessment run uses its first trial result.
+    """
+    results = bundle.get("results") if isinstance(bundle.get("results"), list) else []
+    by_id = {
+        result["id"]: result
+        for result in results
+        if isinstance(result, dict) and isinstance(result.get("id"), str)
+    }
+    assessment = bundle.get("assessment") if isinstance(bundle.get("assessment"), dict) else {}
+    runs = assessment.get("runs") if isinstance(assessment.get("runs"), list) else []
+    targets: list[dict] = []
+    for run in runs:
+        ids = run.get("result_ids") if isinstance(run, dict) else None
+        first = ids[0] if isinstance(ids, list) and ids else None
+        result = by_id.get(first) if isinstance(first, str) else None
+        if result is not None and all(result is not seen for seen in targets):
+            targets.append(result)
+    if not targets and results and isinstance(results[0], dict):
+        targets.append(results[0])
+    return targets
+
+
 def _attach_integrity(bundle: dict, documents: list[dict]) -> None:
+    """Append run-level results to the ordinary ``evaluator_results`` lists.
+
+    A failed integrity result marks each assessment run ``INCONCLUSIVE`` and never
+    changes the robot grade.
+    """
     if not documents:
         return
-    assessment = bundle.get("assessment")
-    if not isinstance(assessment, dict):
-        assessment = {}
-        bundle["assessment"] = assessment
-    stored = assessment.get("integrity_results")
-    if stored is None:
-        stored = {}
-        assessment["integrity_results"] = stored
-    if not isinstance(stored, dict):
-        raise TypeError("assessment integrity_results is not a mapping")
-    failed = False
-    for document in documents:
-        evaluator = document.get("evaluator") if isinstance(document.get("evaluator"), dict) else {}
-        name = evaluator.get("id")
-        key = name if isinstance(name, str) and name else "(no evaluator id)"
-        stored[key] = document
-        if _integrity_failed(document):
-            failed = True
-    if not failed:
+    for result in _integrity_targets(bundle):
+        entries = result.get("evaluator_results")
+        if entries is None:
+            entries = []
+            result["evaluator_results"] = entries
+        if not isinstance(entries, list):
+            raise TypeError(f"result {result.get('id')!r} evaluator_results is not a list")
+        entries.extend(documents)
+    if not any(_integrity_failed(document) for document in documents):
         return
-    runs = assessment.get("runs") if isinstance(assessment.get("runs"), list) else []
+    assessment = bundle.get("assessment")
+    runs = (
+        assessment.get("runs")
+        if isinstance(assessment, dict) and isinstance(assessment.get("runs"), list)
+        else []
+    )
     for run in runs:
         if isinstance(run, dict):
             run["conclusion"] = "INCONCLUSIVE"
@@ -553,7 +581,7 @@ def _attach_advisory(bundle: dict, documents: list[dict]) -> None:
     """Store advisory results. They do not grade and they do not touch integrity.
 
     Each document is stored at ``assessment.advisory_results[<evaluator.id>]``,
-    the same one-document-per-id shape as ``integrity_results``. Nothing is
+    one document per id. Nothing is
     written when ``documents`` is empty, so a bundle with no advisory result
     has no ``advisory_results`` key.
     """

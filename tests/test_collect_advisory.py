@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 import pytest
-from test_collect_integrity import _bundle, _integrity, _robot_grades, _write
+from test_collect_integrity import _bundle, _integrity, _robot_grades, _write, stored_by_id
 
 from capability_verifier.collect import DetailsCitationError, collect
 
@@ -44,7 +44,7 @@ def test_a_bundle_with_no_advisory_evaluator_has_no_advisory_results(tmp_path):
         _integrity("livingproof-run-integrity", ok=True),
     )
     collect(bundle, downloads)
-    assert "integrity_results" in bundle["assessment"]
+    assert "livingproof-run-integrity" in stored_by_id(bundle)
     for key in ("advisory_results", "advisory_provenance", "advisory_not_run"):
         assert key not in bundle["assessment"]
 
