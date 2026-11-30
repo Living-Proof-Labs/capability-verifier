@@ -331,8 +331,9 @@ Results are attached by kind. A scenario trial's results are the per-trial
 files in `{result_dir}`, which the report job collects from the same
 artifact pattern as the hardcoded scenario job. An `integrity` result is
 appended once to the `evaluator_results` list of the first trial result of
-each assessment run, the same list every other evaluator's results are in.
-When its `integrity.run.id` is an assessment run's `run_id`, only that run gets it.
+the assessment run whose `run_id` is its `integrity.run.id`, the same list every
+other evaluator's results are in. A result whose run id names no assessment run
+attaches to no run.
 An `advisory` result is stored at
 `assessment.advisory_results[<id>]`. The value is the result document, one
 per evaluator id. Each advisory
@@ -859,9 +860,10 @@ Scenario card. A caller that passes declaration lines runs
 `python -m capability_verifier.evaluators`.
 An integrity result document in the downloaded evaluator results is
 appended once to the `evaluator_results` list of the first trial result of
-each assessment run, the same list every other evaluator's results are in (#329).
-When its `integrity.run.id` is an assessment run's `run_id`, only that run gets it,
-so each run shows only its own result. There is no separate integrity slot. It never
+the assessment run whose `run_id` is its `integrity.run.id`, the same list every
+other evaluator's results are in (#329). Each run shows only its own result, and a
+result whose run id names no assessment run attaches to no run. There is no
+separate integrity slot. It never
 changes the robot grade. A failed
 integrity result marks each assessment run `INCONCLUSIVE`.
 

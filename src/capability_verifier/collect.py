@@ -6,10 +6,10 @@ whole to the trial named by ``scenario.trial_id``. Documents are not merged
 with each other. The report groups them by ``evaluator.id``.
 
 A result whose ``evaluator.kind`` is ``integrity`` is run-level. It is appended
-once to the ``evaluator_results`` list of the first trial result of each
-assessment run, the same list every other evaluator's results are in (#329).
-When its ``integrity.run.id`` is an assessment run's ``run_id``, only that run
-gets it. More than one integrity evaluator per run is kept. A failed integrity result
+once to the ``evaluator_results`` list of the first trial result of the
+assessment run whose ``run_id`` is its ``integrity.run.id``, the same list every
+other evaluator's results are in (#329). A result whose run id names no
+assessment run attaches to no run. More than one integrity evaluator per run is kept. A failed integrity result
 marks each assessment run ``INCONCLUSIVE`` and never changes the robot grade.
 
 A result whose ``evaluator.kind`` is ``advisory`` is stored at
@@ -137,8 +137,8 @@ def collect(
     match are appended whole and are not merged with each other.
 
     An integrity result has no trial id. It is appended to the ordinary
-    ``evaluator_results`` list of each assessment run's first trial result, or
-    only of the run its ``integrity.run.id`` names.
+    ``evaluator_results`` list of the first trial result of the run its
+    ``integrity.run.id`` names, and to no run when it names none.
 
     An advisory result is kept on ``assessment.advisory_results``, keyed by
     ``evaluator.id``. It does not grade. A cited ``advisory.details_file`` is
@@ -525,13 +525,13 @@ def _integrity_failed(document: dict) -> bool:
     return isinstance(status, str) and status != "COMPLETED"
 
 
-def _integrity_targets(bundle: dict, run_id: object = None) -> list[dict]:
-    """The trial results a run-level result is appended to: one per assessment run.
+def _integrity_targets(bundle: dict, run_id: object) -> list[dict]:
+    """The trial results a run-level result is appended to: the run it names.
 
-    Each assessment run gets the result once, on its first listed trial result,
-    so the reporter reads it from the same list as every other evaluator's.
-    When ``run_id`` names an assessment run, only that run gets it. A bundle
-    with no assessment run uses its first trial result.
+    The assessment run whose ``run_id`` is the result's ``integrity.run.id`` gets it
+    once, on its first listed trial result, so the reporter reads it from the same
+    list as every other evaluator's. A result whose run id names no assessment run
+    attaches to no run.
     """
     results = bundle.get("results") if isinstance(bundle.get("results"), list) else []
     by_id = {
@@ -541,18 +541,17 @@ def _integrity_targets(bundle: dict, run_id: object = None) -> list[dict]:
     }
     assessment = bundle.get("assessment") if isinstance(bundle.get("assessment"), dict) else {}
     runs = assessment.get("runs") if isinstance(assessment.get("runs"), list) else []
-    own = [run for run in runs if isinstance(run, dict) and run.get("run_id") == run_id]
-    if isinstance(run_id, str) and own:
-        runs = own
+    if not isinstance(run_id, str) or not run_id:
+        return []
     targets: list[dict] = []
     for run in runs:
-        ids = run.get("result_ids") if isinstance(run, dict) else None
+        if not isinstance(run, dict) or run.get("run_id") != run_id:
+            continue
+        ids = run.get("result_ids")
         first = ids[0] if isinstance(ids, list) and ids else None
         result = by_id.get(first) if isinstance(first, str) else None
         if result is not None and all(result is not seen for seen in targets):
             targets.append(result)
-    if not targets and results and isinstance(results[0], dict):
-        targets.append(results[0])
     return targets
 
 
