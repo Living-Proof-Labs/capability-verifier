@@ -91,6 +91,9 @@ jobs:
         with:
           name: demo-action-report
           path: artifacts/demo-action-report
+      - name: Make staged docs writable on host
+        if: github.event_name == 'push'
+        run: sudo chown -R "$(id -u):$(id -g)" artifacts/docs
       - name: Build embedded demo reports section
         if: github.event_name == 'push'
         uses: Living-Proof-Labs/verification-reports-action/site@b8abf6a64a866f9c65b5bb3c96ea5ff0841b10d8 # v6.1.0

@@ -714,6 +714,9 @@ jobs:
         with:
           name: demo-action-report
           path: artifacts/demo-action-report
+      - name: Make staged docs writable on host
+        if: ${{ !cancelled() && hashFiles('artifacts/docs/html/index.html') != '' }}
+        run: sudo chown -R "$(id -u):$(id -g)" artifacts/docs
       - name: Build embedded demo reports section
         if: ${{ !cancelled() && hashFiles('artifacts/docs/html/index.html') != '' }}
         id: demo-reports-site
@@ -722,6 +725,7 @@ jobs:
           runs-dir: artifacts/demo-action-report
           output-dir: artifacts/docs/html/reports
           site-url: https://docs.livingprooflabs.com/capability-verifier/
+          restore-history: 'false'
           upload-artifact: 'true'
           artifact-name: demo-reports-site-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
       # Summary mode does not create a check run. This job has contents: read only,
