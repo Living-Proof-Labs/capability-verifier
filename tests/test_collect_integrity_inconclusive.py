@@ -13,7 +13,7 @@ import json
 import shutil
 from pathlib import Path
 
-from capability_verifier.collect import _integrity_failed, collect, integrity_report_lines
+from capability_verifier.collect import _integrity_failed, collect
 
 BUNDLE = Path(__file__).parent / "fixtures" / "g1-playground-bundle"
 FIXTURE = Path(__file__).parent / "fixtures" / "integrity-all-not-applicable" / "result.json"
@@ -94,4 +94,3 @@ def test_collect_leaves_robot_runs_ungraded_by_integrity(tmp_path):
     assert bundle["assessment"]["runs"] == before
     stored = bundle["assessment"]["integrity_results"]["livingproof-run-integrity"]
     assert _run(stored)["test_system_status"] == "INCONCLUSIVE"
-    assert "Run Integrity: INCONCLUSIVE" in integrity_report_lines(bundle)

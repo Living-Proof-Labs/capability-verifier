@@ -1508,11 +1508,6 @@ jobs:
           livingproof-capability-report render verified/bundle/manifest.json "$@" --format markdown -o reports/report.md
           livingproof-capability-report render verified/bundle/manifest.json "$@" --format html -o reports/report.html
           livingproof-capability-report render reports/report.json > reports/report.txt
-          # An integrity result goes next to the verdict in every format. The reporter has
-          # no integrity input, so it is placed after rendering and before the sums.
-          if [ -f reports/integrity-lines.txt ]; then
-            python3 workflow-src/src/capability_verifier/collect.py --place-integrity reports
-          fi
           (cd reports && sha256sum report.* > SHA256SUMS)
           (cd reports && find . -type f -name thresholds.json -print | sed 's#^\./##' | LC_ALL=C sort | while IFS= read -r file; do sha256sum "$file" >> SHA256SUMS; done)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

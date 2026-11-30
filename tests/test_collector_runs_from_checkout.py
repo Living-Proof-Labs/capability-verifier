@@ -67,7 +67,6 @@ def test_both_collector_calls_run_the_checked_out_file():
         ]
     assert calls == [
         f"python3 {COLLECTOR} verified/bundle/manifest.json evaluator-results reports",
-        f"python3 {COLLECTOR} --place-integrity reports",
     ]
     assert (ROOT / "src/capability_verifier/collect.py").is_file()
     assert COLLECTOR == f"{CHECKOUT_DIR}/src/capability_verifier/{COLLECT_PATH.name}"
