@@ -13,7 +13,7 @@ import os
 import subprocess
 
 import pytest
-from test_collect_integrity import _bundle, _integrity, _write
+from test_collect_integrity import _bundle, _integrity, _write, stored_by_id
 from test_report_integrity_not_run_render import _job
 from test_walk_hallway_workflow import _checkout_collector, _reporter_3_6_0, _step
 
@@ -82,5 +82,5 @@ def test_collect_writes_no_integrity_lines_file(ok, tmp_path):
     )
     report = tmp_path / "report"
     collect(bundle, downloads, report)
-    assert "integrity_results" in bundle["assessment"]
+    assert "example-integrity" in stored_by_id(bundle)
     assert not (report / "integrity-lines.txt").exists()

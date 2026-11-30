@@ -2,8 +2,8 @@
 """Reviewer coverage for run-level integrity collection (livingproof-evaluator-run#3, #141).
 
 A failed integrity result changes nothing but the runs' conclusion and the
-stored integrity_results: the robot's decisions and every other bundle field
-stay byte-for-byte. A run-level result alone does not invent per-trial evaluator results.
+stored integrity result: the robot's decisions and every other bundle field
+stay byte-for-byte. A run-level result alone invents no other per-trial evaluator result (#329).
 Integrity-only collection succeeds and writes no Scenario card. A stray
 trial result that does not append still fails, even when an integrity
 result is present.
@@ -29,7 +29,16 @@ def _write(directory: Path, document: dict) -> None:
 def _strip_integrity(bundle: dict) -> dict:
     bundle = copy.deepcopy(bundle)
     assessment = bundle.get("assessment") or {}
-    assessment.pop("integrity_results", None)
+    for result in bundle.get("results") or []:
+        entries = [
+            document
+            for document in result.get("evaluator_results") or []
+            if document.get("evaluator", {}).get("kind") != "integrity"
+        ]
+        if entries:
+            result["evaluator_results"] = entries
+        else:
+            result.pop("evaluator_results", None)
     for run in assessment.get("runs") or []:
         if isinstance(run, dict):
             run.pop("conclusion", None)
@@ -56,8 +65,9 @@ def test_integrity_result_alone_does_not_invent_trial_results(tmp_path):
     _write(results, base._integrity("livingproof-run-integrity", ok=True))
     assert main([str(manifest), str(results), str(tmp_path / "reports")]) == 0
     stored = json.loads(manifest.read_text(encoding="utf-8"))
-    assert all(result.get("evaluator_results") in (None, []) for result in stored["results"])
-    assert "livingproof-run-integrity" in stored["assessment"]["integrity_results"]
+    placed = [doc for result in stored["results"] for doc in result.get("evaluator_results") or []]
+    assert [doc["evaluator"]["id"] for doc in placed] == ["livingproof-run-integrity"]
+    assert "livingproof-run-integrity" in base.stored_by_id(stored)
 
 
 def test_integrity_result_does_not_hide_unappended_trial_results(tmp_path):

@@ -33,6 +33,7 @@ tasks:
         tests/test_report_integrity_not_run_render.py
         tests/test_verifier_writes_no_report_text.py
         tests/test_verifier_writes_no_not_run_text.py
+        tests/test_integrity_real_run_id_attaches.py
   demo:
     desc: Run released Gherkin examples and show retained verification reports
     cmds:

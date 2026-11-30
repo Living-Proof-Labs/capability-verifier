@@ -326,15 +326,19 @@ Other kinds are still run by the caller with
 and validates each descriptor, and `run` installs that commit and executes it.
 Results are attached by kind. A scenario trial's results are the per-trial
 files in `{result_dir}`, which the report job collects from the same
-artifact pattern as the hardcoded scenario job. An `integrity` result is stored at
-`assessment.integrity_results[<id>]`. An `advisory` result is stored at
+artifact pattern as the hardcoded scenario job. An `integrity` result is
+appended once to the `evaluator_results` list of the first trial result of
+the assessment run whose `run_id` is its `integrity.run.id`, the same list every
+other evaluator's results are in. A result whose run id names no assessment run
+attaches to no run.
+An `advisory` result is stored at
 `assessment.advisory_results[<id>]`. The value is the result document, one
-per evaluator id, the same shape as an integrity result. Each advisory
+per evaluator id. Each advisory
 record, with or without a result, is also stored at
 `assessment.advisory_provenance[<id>]` as the loader record: `line`, `repo`,
 `ref`, `commit`, `descriptor_sha256`, `package_name`, `installed_version`,
 `exit_code`, and `outcome`. Advisory results do not grade and do not change
-`integrity_results` or any run conclusion. When an
+integrity results or any run conclusion. When an
 advisory record's outcome is `failure` or `refused`,
 `assessment.advisory_not_run[<id>]` is `{"outcome": <outcome>, "reason": <note>}`.
 `repo` is `owner/name`, `ref` is a `vX.Y.Z` tag or a 40-character commit,
@@ -851,8 +855,13 @@ existing robot `verification.lock.json` byte for byte.
 the default, produces no integrity result, no Run Integrity card, and no
 Scenario card. A caller that passes declaration lines runs
 `python -m capability_verifier.evaluators`.
-An integrity result document in the downloaded evaluator results is stored at
-`assessment.integrity_results[<id>]`. It never changes the robot grade. A failed
+An integrity result document in the downloaded evaluator results is
+appended once to the `evaluator_results` list of the first trial result of
+the assessment run whose `run_id` is its `integrity.run.id`, the same list every
+other evaluator's results are in (#329). Each run shows only its own result, and a
+result whose run id names no assessment run attaches to no run. There is no
+separate integrity slot. It never
+changes the robot grade. A failed
 integrity result marks each assessment run `INCONCLUSIVE`.
 
 Collecting result files does not invent `integrity_not_run`. The loader stores

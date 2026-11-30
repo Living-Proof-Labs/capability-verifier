@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 
 from test_collect_cli import CITED, _layout
-from test_collect_integrity import _bundle, _integrity, _robot_grades, _write
+from test_collect_integrity import _bundle, _integrity, _robot_grades, _write, stored_by_id
 
 from capability_verifier.collect import collect, main
 
@@ -27,7 +27,7 @@ def test_a_result_document_is_stored_and_not_called_not_run(tmp_path):
     )
     collect(bundle, downloads)
     assert "integrity_not_run" not in bundle["assessment"]
-    assert "example-integrity" in bundle["assessment"]["integrity_results"]
+    assert "example-integrity" in stored_by_id(bundle)
     assert _robot_grades(bundle) == grades
 
 

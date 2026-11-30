@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from test_collect_integrity import _bundle, _robot_grades
+from test_collect_integrity import _bundle, _robot_grades, stored_by_id
 
 from capability_verifier.collect import (
     _attach_not_run,
@@ -53,7 +53,7 @@ FORBIDDEN = (
 def _integrity_state(bundle: dict) -> tuple:
     """The stored integrity results and not-run record (what an integrity evaluator left)."""
     assessment = bundle.get("assessment", {})
-    return assessment.get("integrity_results"), assessment.get("integrity_not_run")
+    return stored_by_id(bundle), assessment.get("integrity_not_run")
 
 
 def _implementation():
@@ -1011,7 +1011,10 @@ def test_a_result_is_stored_by_id_and_grades_stay(tmp_path):
     grades = _robot_grades(bundle)
     manifest = directory / "manifest.json"
     manifest.write_text(json.dumps(bundle), encoding="utf-8")
-    payload = json.dumps(_result(_declared_result())).encode()
+    document = _result(_declared_result())
+    # A result attaches only to the run its integrity.run.id names (#329).
+    document["integrity"]["run"]["id"] = bundle["assessment"]["runs"][0]["run_id"]
+    payload = json.dumps(document).encode()
     records = run_lines(
         LINE + "\n",
         evidence=tmp_path / "evidence.json",
@@ -1025,9 +1028,7 @@ def test_a_result_is_stored_by_id_and_grades_stay(tmp_path):
     )
     stored = json.loads(manifest.read_text())
     assert records[0].outcome == "result"
-    assert stored["assessment"]["integrity_results"]["example-integrity"]["evaluator"]["id"] == (
-        "example-integrity"
-    )
+    assert stored_by_id(stored)["example-integrity"]["evaluator"]["id"] == "example-integrity"
     assert _robot_grades(stored) == grades
     assert "integrity_not_run" not in stored["assessment"]
 
