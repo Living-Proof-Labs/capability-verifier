@@ -95,6 +95,7 @@ def test_setup_wrapper_preserves_locked_arguments_across_retry(tmp_path):
         },
         capture_output=True,
         text=True,
+        check=False,
     )
     assert result.returncode == 0, result.stderr
     assert counter.read_text().splitlines() == ["sync --locked --no-python-downloads"] * 2
