@@ -163,6 +163,8 @@ def test_public_smoke_artifacts_are_readable_without_fixture_checkout(tmp_path, 
     import consumer_smoke
 
     output = tmp_path / "public"
+    monkeypatch.setenv("SOURCE_COMMIT", "a" * 40)
+    monkeypatch.setenv("LIVINGPROOF_VERIFIER_VERSION", "dev")
     monkeypatch.setattr(sys, "argv", ["consumer_smoke.py", str(output)])
     consumer_smoke.main()
     assert not (output / "fixture-repository").exists()
