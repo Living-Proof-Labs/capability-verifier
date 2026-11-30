@@ -450,6 +450,8 @@ def _write_thresholds(report_dir: Path, exports: dict[str, bytes]) -> None:
 
 
 def _is_integrity(document: dict) -> bool:
+    # Temporary until livingproof-evaluator#118 moves the INCONCLUSIVE rule to the
+    # generic contract. It only routes a result with no trial id and feeds that rule.
     evaluator = document.get("evaluator")
     return isinstance(evaluator, dict) and evaluator.get("kind") == "integrity"
 
