@@ -51,3 +51,10 @@ markers = ["reference_v1: released catalog revision 1 scenarios"]
 [tool.ruff]
 line-length = 100
 extend-exclude = [".matrix-sources", ".specs", ".specs-hallway"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+capability_verifier = ["*.json"]
+
