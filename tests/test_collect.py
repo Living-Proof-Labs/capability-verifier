@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Evaluator results append per document, and a second artifact is a second mark.
 
-Reporter v3.26.1 renders the stored playground bundle. The collector and the
+Reporter v4.0.11 renders the stored playground bundle. The collector and the
 reporter are unchanged between the one-evaluator and two-evaluator renders.
 """
 
