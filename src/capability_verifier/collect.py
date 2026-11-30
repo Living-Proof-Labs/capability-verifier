@@ -8,7 +8,8 @@ with each other. The report groups them by ``evaluator.id``.
 A result whose ``evaluator.kind`` is ``integrity`` is run-level. It is appended
 once to the ``evaluator_results`` list of the first trial result of each
 assessment run, the same list every other evaluator's results are in (#329).
-More than one integrity evaluator per run is kept. A failed integrity result
+When its ``integrity.run.id`` is an assessment run's ``run_id``, only that run
+gets it. More than one integrity evaluator per run is kept. A failed integrity result
 marks each assessment run ``INCONCLUSIVE`` and never changes the robot grade.
 
 A result whose ``evaluator.kind`` is ``advisory`` is stored at
@@ -136,7 +137,8 @@ def collect(
     match are appended whole and are not merged with each other.
 
     An integrity result has no trial id. It is appended to the ordinary
-    ``evaluator_results`` list of each assessment run's first trial result.
+    ``evaluator_results`` list of each assessment run's first trial result, or
+    only of the run its ``integrity.run.id`` names.
 
     An advisory result is kept on ``assessment.advisory_results``, keyed by
     ``evaluator.id``. It does not grade. A cited ``advisory.details_file`` is
@@ -523,12 +525,13 @@ def _integrity_failed(document: dict) -> bool:
     return isinstance(status, str) and status != "COMPLETED"
 
 
-def _integrity_targets(bundle: dict) -> list[dict]:
+def _integrity_targets(bundle: dict, run_id: object = None) -> list[dict]:
     """The trial results a run-level result is appended to: one per assessment run.
 
     Each assessment run gets the result once, on its first listed trial result,
     so the reporter reads it from the same list as every other evaluator's.
-    A bundle with no assessment run uses its first trial result.
+    When ``run_id`` names an assessment run, only that run gets it. A bundle
+    with no assessment run uses its first trial result.
     """
     results = bundle.get("results") if isinstance(bundle.get("results"), list) else []
     by_id = {
@@ -538,6 +541,9 @@ def _integrity_targets(bundle: dict) -> list[dict]:
     }
     assessment = bundle.get("assessment") if isinstance(bundle.get("assessment"), dict) else {}
     runs = assessment.get("runs") if isinstance(assessment.get("runs"), list) else []
+    own = [run for run in runs if isinstance(run, dict) and run.get("run_id") == run_id]
+    if isinstance(run_id, str) and own:
+        runs = own
     targets: list[dict] = []
     for run in runs:
         ids = run.get("result_ids") if isinstance(run, dict) else None
@@ -558,14 +564,18 @@ def _attach_integrity(bundle: dict, documents: list[dict]) -> None:
     """
     if not documents:
         return
-    for result in _integrity_targets(bundle):
-        entries = result.get("evaluator_results")
-        if entries is None:
-            entries = []
-            result["evaluator_results"] = entries
-        if not isinstance(entries, list):
-            raise TypeError(f"result {result.get('id')!r} evaluator_results is not a list")
-        entries.extend(documents)
+    for document in documents:
+        payload = document.get("integrity")
+        run = payload.get("run") if isinstance(payload, dict) else None
+        run_id = run.get("id") if isinstance(run, dict) else None
+        for result in _integrity_targets(bundle, run_id):
+            entries = result.get("evaluator_results")
+            if entries is None:
+                entries = []
+                result["evaluator_results"] = entries
+            if not isinstance(entries, list):
+                raise TypeError(f"result {result.get('id')!r} evaluator_results is not a list")
+            entries.append(document)
     if not any(_integrity_failed(document) for document in documents):
         return
     assessment = bundle.get("assessment")
