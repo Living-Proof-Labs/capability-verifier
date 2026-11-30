@@ -58,12 +58,14 @@ def test_no_push_trigger_matches_a_merge_queue_branch(path):
         )
 
 
-def test_verify_still_runs_for_the_merge_queue_main_and_feature_pushes():
+def test_verify_runs_for_prs_merge_queue_and_only_main_pushes():
     on = _triggers(WORKFLOWS / "verify.yml")
     assert on["merge_group"] == {"types": ["checks_requested"]}
     assert "pull_request" in on
-    for ref in ("main", "fix/329-unmatched-failed-changes", "renovate/node-24.x"):
-        assert push_runs_for(on["push"], ref), ref
+    assert on["push"] == {"branches": ["main"]}
+    assert push_runs_for(on["push"], "main")
+    for ref in ("fix/329-unmatched-failed-changes", "renovate/node-24.x", QUEUE_REF):
+        assert not push_runs_for(on["push"], ref), ref
 
 
 @pytest.mark.parametrize(

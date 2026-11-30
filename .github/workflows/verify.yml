@@ -5,12 +5,9 @@ on:
   merge_group:
     types: [checks_requested]
   push:
-    # The merge queue verifies its commit through merge_group. A push run on the queue's
-    # own gh-readonly-queue/** branch is a second Repository verification gate that can
-    # still be running when the queue merges, failing it with branch_protection_failure
-    # (Living-Proof-Labs/.github#219, robot-capability-specs PR 127). The last matching
-    # pattern wins, so every other branch still verifies on push.
-    branches: ['**', '!gh-readonly-queue/**']
+    # Pull requests and merge groups already run full verification. Only main
+    # pushes need another run to verify the integrated commit and release it.
+    branches: [main]
 permissions:
   contents: read
 jobs:
