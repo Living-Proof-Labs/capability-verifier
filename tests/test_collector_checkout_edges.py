@@ -49,18 +49,7 @@ def test_no_module_beside_collect_py_shadows_a_standard_library_module():
 
 def test_collect_py_runs_as_a_bare_script_without_the_package_or_site_packages(tmp_path):
     """The reporter image runs it with nothing installed. ``-S`` leaves out site-packages."""
-    reports = tmp_path / "reports"
-    reports.mkdir()
     env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path)}
-    done = subprocess.run(
-        [sys.executable, "-S", str(COLLECT), "--place-integrity", str(reports)],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
     usage = subprocess.run(
         [sys.executable, "-S", str(COLLECT)],
         cwd=tmp_path,

@@ -337,7 +337,7 @@ record, with or without a result, is also stored at
 `assessment.advisory_provenance[<id>]` as the loader record: `line`, `repo`,
 `ref`, `commit`, `descriptor_sha256`, `package_name`, `installed_version`,
 `exit_code`, and `outcome`. Advisory results do not grade and do not change
-`integrity_results`, the integrity lines, or any run conclusion. When an
+`integrity_results` or any run conclusion. When an
 advisory record's outcome is `failure` or `refused`,
 `assessment.advisory_not_run[<id>]` is `{"outcome": <outcome>, "reason": <note>}`.
 `repo` is `owner/name`, `ref` is a `vX.Y.Z` tag or a 40-character commit,
@@ -855,55 +855,17 @@ the default, produces no integrity result, no Run Integrity card, and no
 Scenario card. A caller that passes declaration lines runs
 `python -m capability_verifier.evaluators`.
 An integrity result document in the downloaded evaluator results is stored at
-`assessment.integrity_results[<id>]` and shown next to the verdict. It never
-changes the robot grade. A failed integrity result marks each assessment run
-`INCONCLUSIVE`.
+`assessment.integrity_results[<id>]`. It never changes the robot grade. A failed
+integrity result marks each assessment run `INCONCLUSIVE`.
 
 Collecting result files does not invent `integrity_not_run`. The loader stores
-that record when a declared integrity evaluator fails or is refused, marks each
-assessment run `INCONCLUSIVE`, and the reports show `Run Integrity: REFUSED` or
-`Run Integrity: NOT RUN (...)`. The robot grade is stored as before and is not
-changed. The reason is the note the loader kept.
+that record when a declared integrity evaluator fails or is refused, and marks each
+assessment run `INCONCLUSIVE`. The robot grade is stored as before and is not
+changed.
 
-The integrity line sits with the verdict in every format, never after the footer: in `report.md`
-and `report.txt` right after the verdict line (the reporter words it `...; overall PASS. 100% required.`
-with trial counts, or `...: overall PASS.` without; both are matched), and in `report.html` right after each
-"Stored overall status" line, with the same weight. It uses one of four labels, which change only
-how the result is shown and never what is stored:
-
-| Label | When | Stored as |
-| --- | --- | --- |
-| `can be trusted` | the evaluator ran and the check passed | `test_system_status` `COMPLETED` |
-| `can't be trusted` | the evaluator ran and the check failed | `ERROR` (or `success: false`) |
-| `REFUSED: <message>` | the loader recorded a refusal; the reason is its note | `assessment.integrity_not_run` with `refused: true` |
-| `NOT RUN (<job result>)` | the loader recorded a missing result that was not a refusal | `assessment.integrity_not_run` |
-
-Any other stored status (`INCONCLUSIVE`, or one a later evaluator adds) is shown as it is. A
-passing line reads `Run Integrity: can be trusted`, the same words as the reporter's Run
-Integrity panel. A refusal and a failure that left no result read
-differently because the loader's note is the reason. The reason ends in a full
-stop before "The run is INCONCLUSIVE", and is backslash-escaped in `report.md` and HTML-escaped in
-`report.html`; `report.txt` shows it as it is. Markdown escaping covers backslash, backtick,
-asterisk, underscore, tilde, ampersand, brackets, and pipe, so emphasis, a labelled link, and an
-HTML entity in a refusal stay plain text. Angle brackets are written `&lt;` and `&gt;`, not with a
-backslash, so a tag cannot open even when it is placed straight after an address. Only the span
-GitHub's Markdown will actually auto-link is left as written: `http`, `https`, `ftp`, or `www`,
-in any letter case for the scheme. `_`, `&` and `~` stay in that link and in the visible address,
-including a query string and a fragment. Trailing punctuation cmark removes from that link
-(`?!.,:*_~'"`, an unbalanced `)`, a trailing `&name;`) is not left raw when it contains `*`, `_`
-or `~`. The address is then written as an angle autolink, `<https://e.com/a>`, and the trimmed
-mark is backslash-escaped (`\~`, `\*`, `\_`), so the href is the address, the character is the
-ASCII mark, and it cannot strike a word such as PASSED. A `www.` address has no scheme, so it
-is not wrapped; the dot is escaped and any `://` in that escaped text is written `:\/\/`, so
-cmark cannot link it again. Those brackets are the only raw `<` and `>` written for a refusal,
-and only around an address with no whitespace or control character. Inside them, `&` is `&amp;`.
-Whitespace that ends an address is the ASCII set cmark uses (space, tab, line feed, carriage
-return), not a non-breaking space. An `https://` run that is not a real link, such as
-`https://*bold*`, is still escaped. `report.html` HTML-escapes the original line once, so `&` is
-`&amp;` and is not escaped again. The reporter has no integrity input,
-so the workflow places the lines after rendering
-(`collect.py --place-integrity reports`) and before it writes `SHA256SUMS`, so
-the sums cover the edited files. The reporter's own grade line is unchanged.
+The verifier writes no text into any report file. `report.md`, `report.html` and
+`report.txt` are the reporter's render, unchanged; what an evaluator shows, it
+declares through the evaluator contract.
 
 ## Recordings in the scenario media job
 

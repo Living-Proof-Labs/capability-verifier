@@ -98,9 +98,6 @@ def test_integrity_failure_is_inconclusive_and_leaves_the_robot_grade(tmp_path):
     for run in bundle["assessment"]["runs"]:
         assert run["conclusion"] == "INCONCLUSIVE"
         assert run["grade"] == "PASS"
-    from capability_verifier.collect import integrity_report_lines
-
-    assert "Run Integrity: can't be trusted" in integrity_report_lines(bundle)
 
 
 def test_two_integrity_evaluators_are_both_kept(tmp_path):
@@ -126,8 +123,3 @@ def test_two_integrity_evaluators_are_both_kept(tmp_path):
     for run in bundle["assessment"]["runs"]:
         assert "conclusion" not in run
         assert run["grade"] == "PASS"
-    from capability_verifier.collect import integrity_report_lines
-
-    lines = integrity_report_lines(bundle)
-    assert "Run Integrity: can be trusted" in lines
-    assert "Pins: can be trusted" in lines
