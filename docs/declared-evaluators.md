@@ -62,3 +62,28 @@ or `--media-dir`. These are caller-provided resources passed to the evaluator;
 Verifier does not interpret them to decide the robot's result. The current reusable
 workflow executes trial descriptors; media-stage descriptor orchestration remains
 an integration boundary and must not be represented as working by using old outputs.
+
+## Citation identity and current review evidence
+
+A grading result must cite the exact per-trial observation reference recorded in
+its verified input manifest, as well as its SHA-256. Identical bytes at two trial
+paths do not make those trial identities interchangeable. The manifest citation
+must name `manifest.json` and its verified digest. The existing result schema
+allows URI strings but defines no alias equivalence for this binding; this path
+does not infer equivalence for `./`, file URLs or traversal. It preserves an exact
+reference already accepted by current-input validation without dereferencing a
+new evaluator-supplied path.
+
+Action draft #156 prepares consumption of this output without re-running declared
+evaluators. It is not activated: released workflow/source/image pins must move
+together, including the empty-declaration path. Legacy archive/demo publishing
+and media-stage orchestration remain breaking migration boundaries, not supplied
+compatibility behavior. The separate #343 manual demo remains team-owned and is
+not proof that this candidate is already compatible with its released caller.
+
+Hosted run 46525670210 also refused Reporter 4.0.11 retrieval in consumer and
+container setup: uv received a non-ZIP header `0x783f3c0a` instead of `0x4034b50`.
+A fresh ordinary download independently matches the immutable release asset and
+uv.lock SHA-256 `83f615419e5c73d775aaf230a4ee7e187ec0ebfa2961186ad8134e1be555ddc8`.
+This does not establish the upstream response's cause; the job did not retain its
+body. No TLS, ZIP or checksum guard is disabled, and no replacement pin is used.

@@ -22,8 +22,8 @@ def record(verdict="PASS", grading="robot"):
         grading=grading,
         document={
             "inputs": [
-                {"role": "manifest", "sha256": "c" * 64},
-                {"role": "observation", "sha256": "d" * 64},
+                {"role": "manifest", "uri": "manifest.json", "sha256": "c" * 64},
+                {"role": "observation", "uri": "trial-1.json", "sha256": "d" * 64},
             ],
             "scenario": {"trial_id": "trial-1", "steps": [{"id": "check", "verdict": verdict}]},
         },
@@ -31,7 +31,7 @@ def record(verdict="PASS", grading="robot"):
 
 
 def run(records):
-    return aggregate({"trial-1": "d" * 64}, "c" * 64, records)
+    return aggregate({"trial-1": ("trial-1.json", "d" * 64)}, "c" * 64, records)
 
 
 def test_empty_declaration_has_no_grade():
@@ -65,7 +65,11 @@ def test_missing_declared_result_is_operational_refusal(outcome):
 
 def test_omitted_expected_trial_refuses():
     with pytest.raises(Refusal, match="omitted"):
-        aggregate({"trial-1": "d" * 64, "trial-2": "e" * 64}, "c" * 64, [record()])
+        aggregate(
+            {"trial-1": ("trial-1.json", "d" * 64), "trial-2": ("trial-2.json", "e" * 64)},
+            "c" * 64,
+            [record()],
+        )
 
 
 @pytest.mark.parametrize(
@@ -145,3 +149,36 @@ def test_missing_resource_refuses_before_install(tmp_path, monkeypatch):
             phase="trial",
         )
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize(
+    "reference", ["trial-1.json", "./trial-2.json", "file:///trial-2.json", "../trial-2.json"]
+)
+def test_same_bytes_do_not_authorize_another_trial_reference(reference):
+    item = record()
+    other = copy.deepcopy(item.document)
+    other["scenario"]["trial_id"] = "trial-2"
+    other["inputs"][1]["uri"] = reference
+    item.documents = [item.document, other]
+    with pytest.raises(Refusal, match="observation"):
+        aggregate(
+            {"trial-1": ("trial-1.json", "d" * 64), "trial-2": ("trial-2.json", "d" * 64)},
+            "c" * 64,
+            [item],
+        )
+
+
+def test_distinct_references_with_identical_bytes_are_valid_when_exact():
+    item = record()
+    other = copy.deepcopy(item.document)
+    other["scenario"]["trial_id"] = "trial-2"
+    other["inputs"][1]["uri"] = "trial-2.json"
+    item.documents = [item.document, other]
+    assert (
+        aggregate(
+            {"trial-1": ("trial-1.json", "d" * 64), "trial-2": ("trial-2.json", "d" * 64)},
+            "c" * 64,
+            [item],
+        )["grade"]
+        == "PASS"
+    )

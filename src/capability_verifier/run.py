@@ -19,7 +19,7 @@ from pathlib import Path
 from . import evaluators, judgments
 
 
-def verified_trials(path: Path) -> tuple[dict, dict[str, str], str]:
+def verified_trials(path: Path) -> tuple[dict, dict[str, tuple[str, str]], str]:
     if path.name != "manifest.json":
         raise evaluators.Refusal("current evidence must be supplied as its manifest.json")
     raw = path.read_bytes()
@@ -75,7 +75,7 @@ def verified_trials(path: Path) -> tuple[dict, dict[str, str], str]:
         if hashlib.sha256(data).hexdigest() != digest:
             raise evaluators.Refusal("trial evidence digest mismatch")
         evaluators.load_object(data)
-        found[f"{config}-seed-{index:02d}"] = digest
+        found[f"{config}-seed-{index:02d}"] = (relative, digest)
     if sorted(indexes) != list(range(1, count + 1)):
         raise evaluators.Refusal("recorded trials do not match planned trial count")
     # Reuse the producer's declared-hash validator; these are input integrity

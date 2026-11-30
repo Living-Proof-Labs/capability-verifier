@@ -29,7 +29,16 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     repo, commit = make_repository(args.out)
     results = {}
-    for mode in ["none", "PASS", "FAIL", "missing", "refused", "error", "dependency"]:
+    for mode in [
+        "none",
+        "PASS",
+        "FAIL",
+        "missing",
+        "refused",
+        "error",
+        "dependency",
+        "wrong-reference",
+    ]:
         output = args.out / mode.lower()
         try:
             result = run(

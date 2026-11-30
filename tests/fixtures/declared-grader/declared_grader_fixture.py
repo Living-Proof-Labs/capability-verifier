@@ -11,7 +11,9 @@ def main():
     p.add_argument("manifest", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument(
-        "--mode", choices=["PASS", "FAIL", "missing", "refused", "error"], default="PASS"
+        "--mode",
+        choices=["PASS", "FAIL", "missing", "refused", "error", "wrong-reference"],
+        default="PASS",
     )
     a = p.parse_args()
     if a.mode == "refused":
@@ -45,7 +47,7 @@ def main():
                 },
                 {
                     "role": "observation",
-                    "uri": trial["path"],
+                    "uri": ("./" if a.mode == "wrong-reference" else "") + trial["path"],
                     "sha256": hashlib.sha256(observation).hexdigest(),
                 },
             ],
@@ -58,7 +60,7 @@ def main():
                 "steps": [
                     {
                         "id": "fixture-verdict",
-                        "verdict": a.mode,
+                        "verdict": "PASS" if a.mode == "wrong-reference" else a.mode,
                         "summary": "Synthetic orchestration fixture; not a robot assessment",
                     }
                 ],

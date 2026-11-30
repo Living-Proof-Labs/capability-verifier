@@ -6,7 +6,9 @@ from __future__ import annotations
 from .evaluators import Record, Refusal
 
 
-def aggregate(trials: dict[str, str], manifest_sha256: str, records: list[Record]) -> dict:
+def aggregate(
+    trials: dict[str, tuple[str, str]], manifest_sha256: str, records: list[Record]
+) -> dict:
     """The result contract's step verdicts are the only robot judgments.
 
     Refusal is operational, not a robot FAIL. Unknown/not-evaluated verdicts cannot
@@ -31,9 +33,16 @@ def aggregate(trials: dict[str, str], manifest_sha256: str, records: list[Record
             if trial not in trials:
                 raise Refusal("grading result names an unexpected trial")
             inputs = document.get("inputs", [])
-            for role, digest in (("observation", trials[trial]), ("manifest", manifest_sha256)):
+            for role, (uri, digest) in (
+                ("observation", trials[trial]),
+                ("manifest", ("manifest.json", manifest_sha256)),
+            ):
                 matches = [item for item in inputs if item.get("role") == role]
-                if len(matches) != 1 or matches[0].get("sha256") != digest:
+                if (
+                    len(matches) != 1
+                    or matches[0].get("sha256") != digest
+                    or matches[0].get("uri") != uri
+                ):
                     raise Refusal(f"grading result does not bind this {role}")
             steps = payload.get("steps")
             if not isinstance(steps, list) or not steps:

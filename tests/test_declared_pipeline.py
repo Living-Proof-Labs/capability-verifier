@@ -31,7 +31,7 @@ def test_real_declared_package_runs_and_grades(mode, fixture_repository, tmp_pat
     assert (tmp_path / "out/evaluators/declared-fixture/stock-seed-01.json").is_file()
 
 
-@pytest.mark.parametrize("mode", ["missing", "refused", "error", "dependency"])
+@pytest.mark.parametrize("mode", ["missing", "refused", "error", "dependency", "wrong-reference"])
 def test_failed_declared_execution_never_writes_a_grade(mode, fixture_repository, tmp_path):
     repo, commit = fixture_repository
     with pytest.raises(evaluators.Refusal):
@@ -123,3 +123,35 @@ def test_bundle_metadata_refuses_cleanly(field, tmp_path, monkeypatch):
     with pytest.raises(evaluators.Refusal, match="report bundle requires"):
         write_bundle(document, EVIDENCE, tmp_path, {"decisions": []})
     assert not (tmp_path / "bundle").exists()
+
+
+def test_identical_observations_cannot_swap_trial_citations(
+    fixture_repository, tmp_path, monkeypatch
+):
+    shutil.copytree(EVIDENCE.parent, tmp_path / "evidence")
+    path = tmp_path / "evidence/manifest.json"
+    manifest = json.loads(path.read_bytes())
+    first = manifest["trials"]["results"][0]
+    second = copy.deepcopy(first)
+    second["index"] = 2
+    second["path"] = "other-observation.json"
+    (path.parent / second["path"]).write_bytes((path.parent / first["path"]).read_bytes())
+    manifest["trials"]["results"] = [first, second]
+    manifest["trials"]["count"] = manifest["plan"]["trials"]["count"] = 2
+    path.write_text(json.dumps(manifest))
+    repo, commit = fixture_repository
+    original = evaluators.run_lines
+
+    def swapped(*args, **kwargs):
+        records = original(*args, **kwargs)
+        assert records[0].outcome == "result"
+        for document in records[0].documents:
+            for item in document["inputs"]:
+                if item["role"] == "observation":
+                    item["uri"] = first["path"]
+        return records
+
+    monkeypatch.setattr(evaluators, "run_lines", swapped)
+    with pytest.raises(evaluators.Refusal, match="observation"):
+        run(path, LINE, tmp_path / "out", phase="trial", **resources(repo, commit))
+    assert not (tmp_path / "out").exists()
