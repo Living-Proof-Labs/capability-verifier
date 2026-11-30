@@ -47,6 +47,7 @@ JOB_PERMISSIONS = {
     "scenario-e2e-check": {"contents": "read"},
     "wheel-install": None,
     "documentation": None,
+    "demo-reports": {"contents": "read", "pull-requests": "write"},
     "verifier-image-record": None,
     "verification-gate": {},
     # contents: read is the freshness API only. This job does not get contents: write.

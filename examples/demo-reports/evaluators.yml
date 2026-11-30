@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+# Hosted mock evaluators from verification-reports-action v6.1.0 for the manual demo reports.
+- Living-Proof-Labs/verification-reports-action@v6.1.0/mock/mock-evaluator-a.json
+- Living-Proof-Labs/verification-reports-action@v6.1.0/mock/mock-evaluator-b.json

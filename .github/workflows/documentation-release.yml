@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      actions: read
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       digest: ${{ steps.seal.outputs.digest }}
@@ -85,6 +86,20 @@ jobs:
           RELEASE_COMMIT: ${{ inputs.commit }}
         run: task docs
       - run: task test:docs
+      - name: Download demo action report
+        if: github.event_name == 'push'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: demo-action-report
+          path: artifacts/demo-action-report
+      - name: Build embedded demo reports section
+        if: github.event_name == 'push'
+        uses: Living-Proof-Labs/verification-reports-action/site@b8abf6a64a866f9c65b5bb3c96ea5ff0841b10d8 # v6.1.0
+        with:
+          runs-dir: artifacts/demo-action-report
+          output-dir: artifacts/docs/html/reports
+          site-url: https://docs.livingprooflabs.com/capability-verifier/
+          upload-artifact: 'false'
       - name: Retain stable build verification evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

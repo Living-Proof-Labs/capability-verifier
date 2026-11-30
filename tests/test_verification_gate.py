@@ -18,6 +18,7 @@ GATE_NEEDS = [
     "report-results",
     "verifier-image-record",
     "documentation",
+    "demo-reports",
     "hallway-image-pr",
     "scenario-e2e-plan",
     "scenario-e2e",

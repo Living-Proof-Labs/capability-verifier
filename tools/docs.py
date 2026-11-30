@@ -136,6 +136,7 @@ def build():
         "docs/guides.md": "docs/guides.md",
         "docs/locks.md": "docs/locks.md",
         "docs/contributing.md": "docs/contributing.md",
+        "docs/reports.md": "docs/reports.md",
         "docs/license.md": "docs/license.md",
     }
     commit = context["commit"]

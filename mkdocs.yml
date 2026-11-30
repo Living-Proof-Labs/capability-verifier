@@ -15,6 +15,7 @@ nav:
   - Reference:
       - Tasks: tasks.md
   - Scenarios and results: scenarios.md
+  - Demo reports: docs/reports.md
   - Verification: docs/documentation.md
   - Contribute: docs/contributing.md
   - Version and source: provenance.md

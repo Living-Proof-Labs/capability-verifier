@@ -675,7 +675,22 @@ jobs:
           grep -qF "$expected" ../verify.log || { echo "did not reproduce: $expected" >&2; exit 1; }
           echo "$ARCH: \`$expected\`" >> "$GITHUB_STEP_SUMMARY"
 
+  demo-reports:
+    name: Demo reports
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: Living-Proof-Labs/verification-reports-action/.github/workflows/report.yml@b8abf6a64a866f9c65b5bb3c96ea5ff0841b10d8 # v6.1.0
+    with:
+      definitions: examples/demo-reports/*.toml
+      output-dir: artifacts/demo-action-report
+      artifact-name: demo-action-report
+      repository: Living-Proof-Labs/livingproof-unitree-g1
+      ref: d554c8243a12849dc7fe8acc1921bb3d4e5239a7
+      evaluators: examples/demo-reports/evaluators.yml
+
   documentation:
+    needs: demo-reports
     runs-on: ubuntu-24.04
     env:
       GITHUB_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -693,6 +708,22 @@ jobs:
         if: ${{ !cancelled() && hashFiles('artifacts/results.xml') != '' }}
       - run: task test:docs
         if: ${{ !cancelled() && hashFiles('artifacts/docs/html/build.json') != '' }}
+      - name: Download demo action report
+        if: ${{ !cancelled() && hashFiles('artifacts/docs/html/index.html') != '' }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: demo-action-report
+          path: artifacts/demo-action-report
+      - name: Build embedded demo reports section
+        if: ${{ !cancelled() && hashFiles('artifacts/docs/html/index.html') != '' }}
+        id: demo-reports-site
+        uses: Living-Proof-Labs/verification-reports-action/site@b8abf6a64a866f9c65b5bb3c96ea5ff0841b10d8 # v6.1.0
+        with:
+          runs-dir: artifacts/demo-action-report
+          output-dir: artifacts/docs/html/reports
+          site-url: https://docs.livingprooflabs.com/capability-verifier/
+          upload-artifact: 'true'
+          artifact-name: demo-reports-site-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
       # Summary mode does not create a check run. This job has contents: read only,
       # so the gate runs with publish-check false and does not call the Checks API.
       # continue-on-error keeps a reporter API failure off the job result; the next
@@ -875,7 +906,7 @@ jobs:
     # Only the skips listed per event in ALLOWED_SKIPS pass; every other job must succeed.
     # Adding a verification job to this workflow requires adding it to `needs` here.
     if: always()
-    needs: [devcontainer, verify, real-report-arm64, report, report-results, verifier-image-record, documentation, hallway-image-pr, scenario-e2e-plan, scenario-e2e, scenario-e2e-check, wheel-install]
+    needs: [devcontainer, verify, real-report-arm64, report, report-results, verifier-image-record, documentation, demo-reports, hallway-image-pr, scenario-e2e-plan, scenario-e2e, scenario-e2e-check, wheel-install]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: {}
