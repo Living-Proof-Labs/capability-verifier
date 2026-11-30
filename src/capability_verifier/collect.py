@@ -10,7 +10,8 @@ once to the ``evaluator_results`` list of the first trial result of the
 assessment run whose ``run_id`` is its ``integrity.run.id``, the same list every
 other evaluator's results are in (#329). A result whose run id names no
 assessment run attaches to no run. More than one integrity evaluator per run is kept. A failed integrity result
-marks each assessment run ``INCONCLUSIVE`` and never changes the robot grade.
+that names an assessment run marks each assessment run ``INCONCLUSIVE`` and never
+changes the robot grade; one that names no assessment run changes no run.
 
 A result whose ``evaluator.kind`` is ``advisory`` is stored at
 ``assessment.advisory_results[<evaluator.id>]``. The value is that result
@@ -558,15 +559,26 @@ def _integrity_targets(bundle: dict, run_id: object) -> list[dict]:
 def _attach_integrity(bundle: dict, documents: list[dict]) -> None:
     """Append run-level results to the ordinary ``evaluator_results`` lists.
 
-    A failed integrity result marks each assessment run ``INCONCLUSIVE`` and never
-    changes the robot grade.
+    A failed integrity result that names an assessment run marks each assessment
+    run ``INCONCLUSIVE`` and never changes the robot grade. One that names no
+    assessment run changes no run.
     """
     if not documents:
         return
+    assessment = bundle.get("assessment")
+    runs = (
+        assessment.get("runs")
+        if isinstance(assessment, dict) and isinstance(assessment.get("runs"), list)
+        else []
+    )
+    run_ids = {run.get("run_id") for run in runs if isinstance(run, dict)}
+    failed = False
     for document in documents:
         payload = document.get("integrity")
         run = payload.get("run") if isinstance(payload, dict) else None
         run_id = run.get("id") if isinstance(run, dict) else None
+        if isinstance(run_id, str) and run_id in run_ids and _integrity_failed(document):
+            failed = True
         for result in _integrity_targets(bundle, run_id):
             entries = result.get("evaluator_results")
             if entries is None:
@@ -575,14 +587,8 @@ def _attach_integrity(bundle: dict, documents: list[dict]) -> None:
             if not isinstance(entries, list):
                 raise TypeError(f"result {result.get('id')!r} evaluator_results is not a list")
             entries.append(document)
-    if not any(_integrity_failed(document) for document in documents):
+    if not failed:
         return
-    assessment = bundle.get("assessment")
-    runs = (
-        assessment.get("runs")
-        if isinstance(assessment, dict) and isinstance(assessment.get("runs"), list)
-        else []
-    )
     for run in runs:
         if isinstance(run, dict):
             run["conclusion"] = "INCONCLUSIVE"
