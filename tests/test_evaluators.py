@@ -188,9 +188,8 @@ def test_a_line_outside_the_declaration_grammar_is_refused(line):
 
 
 @pytest.mark.parametrize("text", ["", "\n", "# only a comment\n\n  # still a comment\n"])
-def test_input_with_no_declaration_lines_is_refused(text):
-    with pytest.raises(Refusal, match="no declaration"):
-        parse_lines(text)
+def test_input_with_no_declaration_lines_runs_no_evaluators(text):
+    assert parse_lines(text) == []
 
 
 def test_tag_and_commit_lines_are_accepted_and_comments_are_ignored():
