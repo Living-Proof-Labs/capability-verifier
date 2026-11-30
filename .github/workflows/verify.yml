@@ -340,7 +340,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
-    uses: Living-Proof-Labs/collaboration-guidelines/.github/workflows/semantic-release.yml@v9.10.10
+    uses: Living-Proof-Labs/collaboration-guidelines/.github/workflows/semantic-release.yml@v9.11.0
     with:
       draft-release: true
   release-reports:
@@ -399,16 +399,18 @@ jobs:
         with:
           name: capability-reports-amd64-${{ github.sha }}
           path: reports
-      - name: Attach the verified reports to this producer release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.release.outputs.git-tag }}
-        run: |
-          (cd reports && sha256sum -c SHA256SUMS)
-          # Generic legacy report files remain available for existing links.
-          gh release upload "$RELEASE_TAG" reports/report.* reports/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
-          gh release upload "$RELEASE_TAG" release-runs/*.zip release-runs/CATALOG.md release-runs/BUNDLE-SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
-          gh release edit "$RELEASE_TAG" --draft=false --repo "$GITHUB_REPOSITORY"
+      - name: Verify report checksums before release publication
+        run: (cd reports && sha256sum -c SHA256SUMS)
+      - name: Attach verified reports, publish draft release, and verify public downloads
+        uses: Living-Proof-Labs/collaboration-guidelines/.github/actions/publish-draft-release@v9.11.0
+        with:
+          tag: ${{ needs.release.outputs.git-tag }}
+          assets: |
+            reports/report.*
+            reports/SHA256SUMS
+            release-runs/*.zip
+            release-runs/CATALOG.md
+            release-runs/BUNDLE-SHA256SUMS
 
   hallway-image-tag:
     # Version tags are never retagged: an existing image:<version> fails the release. Only an
