@@ -1,4 +1,3 @@
-# livingproof-unitree-g1 v2.4.8 evaluators.yml: the declaration lines consumers use today.
+# livingproof-unitree-g1 v2.4.8 evaluators.yml lines this check declares (#323 dropped one the Action no longer runs).
 Living-Proof-Labs/livingproof-evaluator-scenario@v1.6.0/livingproof-evaluator.json
 Living-Proof-Labs/livingproof-evaluator-run@v1.12.0/livingproof-evaluator.json
-Living-Proof-Labs/livingproof-evaluator-health@v1.3.0/livingproof-evaluator.json
