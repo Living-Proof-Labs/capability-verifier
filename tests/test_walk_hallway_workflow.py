@@ -624,7 +624,9 @@ def test_media_is_skipped_not_failed_for_robots_before_the_repin(tmp_path):
 def test_release_uploads_replace_assets_so_a_rerun_still_publishes():
     import yaml
 
-    jobs = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/verify.yml").read_text())["jobs"]
+    jobs = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/verify.yml").read_text())[
+        "jobs"
+    ]
     publish_steps = [
         step
         for step in jobs["release-reports"]["steps"]
