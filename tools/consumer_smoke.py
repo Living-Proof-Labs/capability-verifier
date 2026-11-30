@@ -9,6 +9,7 @@ import argparse
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,7 +28,12 @@ def main():
     parser.add_argument("--reporter", help="installed released Reporter CLI")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
-    repo, commit = make_repository(args.out)
+    with tempfile.TemporaryDirectory(prefix="declared-smoke-") as scratch:
+        exercise(args, Path(scratch))
+
+
+def exercise(args, scratch):
+    repo, commit = make_repository(scratch)
     results = {}
     for mode in [
         "none",
@@ -86,6 +92,12 @@ def main():
             report = json.loads((output / "report.json").read_text())
             assert report["summaries"][0].get("grade") == (None if mode == "none" else mode)
     (args.out / "results.json").write_text(json.dumps(results, indent=2) + "\n")
+    # These are public retained-fixture/synthetic reports, not arbitrary caller
+    # output. Container-owned mkdtemp roots must be readable by the host uploader.
+    for path in [args.out, *args.out.rglob("*")]:
+        if path.is_symlink():
+            raise ValueError("unexpected symlink in smoke artifacts")
+        path.chmod(0o755 if path.is_dir() else 0o644)
     print(json.dumps({mode: value.get("grade", "refused") for mode, value in results.items()}))
 
 

@@ -155,3 +155,17 @@ def test_identical_observations_cannot_swap_trial_citations(
     with pytest.raises(evaluators.Refusal, match="observation"):
         run(path, LINE, tmp_path / "out", phase="trial", **resources(repo, commit))
     assert not (tmp_path / "out").exists()
+
+
+def test_public_smoke_artifacts_are_readable_without_fixture_checkout(tmp_path, monkeypatch):
+    import sys
+
+    import consumer_smoke
+
+    output = tmp_path / "public"
+    monkeypatch.setattr(sys, "argv", ["consumer_smoke.py", str(output)])
+    consumer_smoke.main()
+    assert not (output / "fixture-repository").exists()
+    for path in [output, *output.rglob("*")]:
+        required = 0o005 if path.is_dir() else 0o004
+        assert path.stat().st_mode & required == required
