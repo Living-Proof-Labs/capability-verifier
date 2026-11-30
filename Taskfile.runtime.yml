@@ -7,7 +7,7 @@ env:
 tasks:
   setup:
     cmds:
-      - uv sync --locked --no-python-downloads
+      - python tools/uv_release_retry.py sync --locked --no-python-downloads
       - task: specs:fetch
       - task: matrix:fetch
   specs:fetch:

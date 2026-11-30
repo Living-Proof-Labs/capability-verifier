@@ -28,7 +28,7 @@ def test_archive_fetch_retries_with_fresh_cache_without_changing_install(
 
     monkeypatch.setattr(gate.subprocess, "run", run)
     command = ["uv", "pip", "install", "--python", "venv/python", "candidate.whl"]
-    gate.install_with_archive_retry(command, tmp_path, {"UV_CACHE_DIR": "original"})
+    gate.run_with_archive_retry(command, tmp_path, {"UV_CACHE_DIR": "original"})
     assert len(calls) == len(errors)
     assert all(c[0] == command and c[1]["cwd"] == tmp_path for c in calls)
     caches = [c[1]["env"]["UV_CACHE_DIR"] for c in calls]
@@ -56,5 +56,45 @@ def test_terminal_and_unrelated_failures_stay_failures(error, count, tmp_path, m
 
     monkeypatch.setattr(gate.subprocess, "run", run)
     with pytest.raises(subprocess.CalledProcessError):
-        gate.install_with_archive_retry(["uv", "pip", "install", "candidate.whl"], tmp_path, {})
+        gate.run_with_archive_retry(["uv", "pip", "install", "candidate.whl"], tmp_path, {})
     assert len(calls) == count
+
+
+def test_locked_setup_and_clean_install_share_the_retry_boundary():
+    root = Path(__file__).parents[1]
+    taskfile = (root / "Taskfile.runtime.yml").read_text()
+    assert "python tools/uv_release_retry.py sync --locked --no-python-downloads" in taskfile
+    assert "from uv_release_retry import run_with_archive_retry" in SCRIPT.read_text()
+
+
+def test_setup_wrapper_preserves_locked_arguments_across_retry(tmp_path):
+    import os
+
+    executable = tmp_path / "uv"
+    counter = tmp_path / "calls"
+    executable.write_text(
+        "#!/bin/sh\n"
+        'printf "%s\\n" "$*" >> "$CALLS"\n'
+        'if [ "$(wc -l < "$CALLS")" = 1 ]; then\n'
+        f"  printf '%s\\n' '{BAD_ZIP}' >&2; exit 1\n"
+        "fi\n"
+    )
+    executable.chmod(0o755)
+    result = subprocess.run(
+        [
+            "python",
+            str(Path(__file__).parents[1] / "tools/uv_release_retry.py"),
+            "sync",
+            "--locked",
+            "--no-python-downloads",
+        ],
+        env={
+            **os.environ,
+            "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
+            "CALLS": str(counter),
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert counter.read_text().splitlines() == ["sync --locked --no-python-downloads"] * 2

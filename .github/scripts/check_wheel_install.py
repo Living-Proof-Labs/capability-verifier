@@ -24,6 +24,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))  # bootstrap helper, never verifier source
+from uv_release_retry import run_with_archive_retry
+
 SRC = ROOT / "src" / "capability_verifier"
 PACKAGE = "capability_verifier"
 HALLWAY = ROOT / "tests" / "fixtures" / "hallway" / "evidence-2.0.0" / "manifest.json"
@@ -76,40 +79,8 @@ def install_wheel(wheel: Path, venv: Path) -> Path:
     # Install from a directory that is not the repo, so uv does not read the
     # project's dev group or add the checkout as a source.
     command = ["uv", "pip", "install", "--python", str(python), str(wheel)]
-    install_with_archive_retry(command, venv, env)
+    run_with_archive_retry(command, venv, env)
     return python
-
-
-def install_with_archive_retry(command: list[str], cwd: Path, env: dict) -> None:
-    """Retry only the observed GitHub release ZIP transport failure, at most twice.
-
-    Each retry gets a fresh cache, not a dependency/source override. All normal
-    resolver, package, TLS and archive checks still run. Other failures stop.
-    """
-    with tempfile.TemporaryDirectory(prefix="cv-wheel-fetch-") as scratch:
-        for attempt in range(3):
-            attempt_env = dict(env)
-            if attempt:
-                attempt_env["UV_CACHE_DIR"] = str(Path(scratch) / str(attempt))
-            result = subprocess.run(
-                command, cwd=cwd, env=attempt_env, capture_output=True, text=True, check=False
-            )
-            sys.stdout.write(result.stdout)
-            sys.stderr.write(result.stderr)
-            if result.returncode == 0:
-                return
-            observed = (
-                "https://github.com/" in result.stderr
-                and "/releases/download/" in result.stderr
-                and "Encountered an unexpected header" in result.stderr
-                and "expected: 0x4034b50" in result.stderr
-            )
-            if not observed or attempt == 2:
-                raise subprocess.CalledProcessError(result.returncode, command)
-            print(
-                f"Release wheel ZIP fetch failed; retry {attempt + 1}/2 with a fresh cache",
-                file=sys.stderr,
-            )
 
 
 def check_install(python: Path, venv: Path) -> None:
