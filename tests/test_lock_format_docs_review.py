@@ -67,7 +67,6 @@ def _minimal_v2():
             }
         ],
         "plan": {"command_speed": 0.5},
-        "evaluators": {"livingproof-evaluator-scenario": dict(pin)},
     }
 
 
@@ -90,7 +89,7 @@ def test_the_zero_two_field_table_states_the_type_rules():
         "configurations[].path": ("relative path", ".."),
         "configurations[].version": ("X.Y.Z",),
         "robot.adapter": ("[tool.livingproof]",),
-        "evaluators.livingproof-evaluator-scenario.tag": ("vX.Y.Z", "resolve"),
+        "releases.verifier.tag": ("vX.Y.Z",),
         "world.sha256": ("Optional", "64 lowercase hexadecimal"),
         "releases.reporter.digest": ("sha256:",),
         "robot.commit": ("40 lowercase hexadecimal",),
@@ -147,25 +146,20 @@ def test_file_and_digest_spellings_are_not_interchangeable(tmp_path):
     err = _read_error(mixed, tmp_path)
     assert err is not None and "releases.verifier.commit must be a full commit sha" in err
     mixed = copy.deepcopy(lock)
-    mixed["evaluators"]["livingproof-evaluator-scenario"]["tag"] = "1.2.3"
+    mixed["releases"]["verifier"]["tag"] = "1.2.3"
     err = _read_error(mixed, tmp_path)
     assert err is not None and "tag must be a vX.Y.Z release tag" in err
 
 
-def test_the_evaluator_tag_and_robot_path_sections_name_the_rules():
+def test_the_declaration_and_robot_path_sections_name_the_rules():
     text = _page()
-    tag = _section(text, "## Evaluator tag", "## A caller lock committed in the robot repository")
-    assert "pyproject.toml" in tag and "uv.lock" in tag
-    assert "git ls-remote" in tag
-    assert "tag is required" in tag
-    assert "the verifier requests" in tag and "not the locked" in tag
-    assert "the verifier resolves" in tag
-    assert "cannot resolve tag" in tag
-    assert "not the locked commit" in tag
-    assert "empty tag fails earlier" in tag
-    assert "uv sync --locked" in tag
-    assert "evaluator/src" in tag
-    assert "livingproof_evaluator_scenario imported from" in tag
+    tag = _section(
+        text, "## Declared evaluator refs", "## A caller lock committed in the robot repository"
+    )
+    assert "explicit declaration" in tag
+    assert "no default evaluator" in tag
+    assert "immutable commit" in tag
+    assert "direct_url.json" in tag
     path = _section(
         text, "## A caller lock committed in the robot repository", "## Recorded hashes"
     )
@@ -178,6 +172,6 @@ def test_the_evaluator_tag_and_robot_path_sections_name_the_rules():
     assert "When `EVIDENCE_SOURCE` is anything else, including empty and `robot`" in path
 
 
-def test_v2_still_accepts_a_lock_that_omits_the_run_integrity_pin(tmp_path):
-    """Existing 0.2.0 locks without the pin stay valid; the workflow defaults the tag."""
+def test_v2_accepts_a_lock_without_evaluator_pins(tmp_path):
+    """Evaluator selection is explicit and separate from the caller lock."""
     assert _read_error(_minimal_v2(), tmp_path) is None

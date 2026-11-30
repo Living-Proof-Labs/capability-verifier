@@ -98,11 +98,20 @@ def test_a_bundle_with_no_trials_has_nothing_to_append(tmp_path, capsys, monkeyp
     assert "no trials in this bundle" in capsys.readouterr().out
 
 
-def test_the_report_job_passes_the_expected_pattern_to_the_collector():
-    text = (ROOT / ".github/workflows/scenario.yml").read_text(encoding="utf-8")
-    start = text.index("- name: Append each evaluator's result documents")
-    step = text[start : text.index("- uses:", start)]
-    assert (
-        "EVALUATOR_RESULTS_PATTERN: "
-        "${{ inputs.artifact-prefix }}evaluator-results-*-${{ matrix.configuration }}"
-    ) in step
+def test_report_consumes_verified_bundle_without_recollecting_artifacts():
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/scenario.yml").read_text())["jobs"]
+    report = jobs["report"]
+    assert "verify" in report["needs"]
+    downloads = [
+        step["with"]
+        for step in report["steps"]
+        if str(step.get("uses", "")).startswith("actions/download-artifact@")
+    ]
+    assert {
+        "name": "${{ inputs.artifact-prefix }}verified-${{ matrix.configuration }}",
+        "path": "verified",
+    } in downloads
+    assert all("evaluator-results" not in str(item) for item in downloads)
+    assert all("collect.py" not in step.get("run", "") for step in report["steps"])

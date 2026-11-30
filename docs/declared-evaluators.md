@@ -1,0 +1,64 @@
+# Declared evaluators: breaking migration
+
+This candidate removes Verifier-owned pause, hallway and corner judgments,
+threshold derivation, bundled Scenario pin, wrapper dispatch, integrity-to-run
+conclusion assignment, missing-integrity fabrication, and legacy fixture grade
+exporters. It does not remove or rewrite published releases, reports or evidence.
+
+## Judgment boundary
+
+- Validate current evidence, paths, hashes, exact trial counts and provenance.
+- Resolve and install only declared descriptors through the existing generic
+  implementation/result contract. No declarations means no evaluator and no grade.
+- Aggregate only descriptor-authorized `grading: robot` verdicts, bound to the
+  current manifest and every expected observation. All must pass for PASS.
+- Preserve non-grading results as data. Execution/refusal/dependency errors cannot
+  create a robot verdict or a success-shaped missing-evaluator result.
+- Render through the released Reporter. The released recorder's video selection
+  receives only a projection of actual declared verdicts in `media-selection.json`;
+  without grades no PASS/FAIL video is selected. MCAP coverage remains the recorder's job.
+
+The public contract currently permits at most one robot grader. This change does
+not invent a competing descriptor API or relax that rule. `scenario_provenance`
+and `kind: scenario` remain existing contract field names, not named-evaluator logic.
+
+## Deliberate removed surfaces
+
+`capability_verifier.core`, `hallway`, `evaluate`, `declared`,
+`scenario_parameters`, and `evaluator_pin` are removed, as are the built-in
+`verify_hallway.py`, Scenario wrappers and legacy bundle/matrix/demo exporters.
+`verification.json` is replaced by `judgments.json`; the new pipeline projects
+already-declared verdicts into bundle 1.1.0 without statistical grading.
+Tests of those removed behaviors are retired. Generic descriptor/schema,
+current-input hash/path, collection/provenance, lock/image, refusal and package
+integrity coverage remains. New installed fixture tests cover PASS, FAIL, empty
+selection, malformed evidence, omitted results, refusal, crash and dependency failure.
+
+## Real dependencies and release blockers
+
+Scenario v1.9.5 (`432d9f0487ad5719d19a85848235d315c5841216`) requires an explicit
+`{thresholds}` file. Verifier no longer derives it. The loader refuses the missing
+resource before installing the evaluator. Its owning package needs an authenticated
+catalog/configuration resolver: its current frozen hallway branch bypasses catalog
+resolution; automatic corner resolution verifies world identity but does not bind
+parameters bytes to the pinned commit, and absent manifest speed can overwrite
+catalog speed. Do not replace these gaps with Verifier-owned checks.
+
+Reports Action v6.1.0 (`b8abf6a64a866f9c65b5bb3c96ea5ff0841b10d8`) pins reusable
+Verifier workflow, API source and image to a released Verifier. Its evaluator
+collection also imports the removed private `_attach_not_run` helper and has a
+Scenario-only attachment route. A candidate API override alone is not an Action
+integration test. These callers need a separate migration, not a Verifier shim.
+
+The historical demo/archive release tooling is not a valid source of new grades.
+Any remaining publishing references must be migrated and independently reviewed
+before this draft is eligible for release. No candidate report is a production
+publication or new simulation result.
+
+## Explicit resources
+
+Some existing descriptors require `--thresholds`, `--specs-root`, `--worlds-root`
+or `--media-dir`. These are caller-provided resources passed to the evaluator;
+Verifier does not interpret them to decide the robot's result. The current reusable
+workflow executes trial descriptors; media-stage descriptor orchestration remains
+an integration boundary and must not be represented as working by using old outputs.

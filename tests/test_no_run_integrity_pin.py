@@ -21,15 +21,15 @@ ENTRY = {"repository": "not a repository", "tag": "latest"}
 @pytest.mark.parametrize("key", [NAME, "some-other-evaluator"])
 def test_an_extra_evaluator_key_gets_no_check(tmp_path, key):
     lock = _minimal_v2()
-    lock["evaluators"][key] = copy.deepcopy(ENTRY)
+    lock.setdefault("evaluators", {})[key] = copy.deepcopy(ENTRY)
     assert _read_error(lock, tmp_path) is None
 
 
 def test_the_old_run_integrity_name_is_read_like_any_other_key(tmp_path):
     named = _minimal_v2()
-    named["evaluators"][NAME] = copy.deepcopy(ENTRY)
+    named.setdefault("evaluators", {})[NAME] = copy.deepcopy(ENTRY)
     other = _minimal_v2()
-    other["evaluators"]["some-other-evaluator"] = copy.deepcopy(ENTRY)
+    other.setdefault("evaluators", {})["some-other-evaluator"] = copy.deepcopy(ENTRY)
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     assert _read_error(named, tmp_path / "a") == _read_error(other, tmp_path / "b")

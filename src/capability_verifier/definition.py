@@ -21,12 +21,8 @@ refused.
 
 ``0.1.0`` still fails when the robot ``verification.lock.json`` at the locked commit has a
 different sha256 or different releases. ``0.2.0`` owns releases (specs, runner, verifier,
-reporter digest), plan, world, configuration sha256s and the
-``livingproof-evaluator-scenario`` package pin. At the locked commit it compares each
-configuration file's sha256, the ``[tool.livingproof]`` adapter string in ``pyproject.toml``,
-and the configuration names in ``robot.json``. It compares that evaluator pin with the
-tag the locked verifier requests and the commit that verifier's lock resolves, and the
-tag must resolve to the locked commit. It does not read a robot
+reporter digest), plan, world and configuration sha256s. It compares the input
+configuration files and adapter identity at the locked commit; it does not read a robot
 ``verification.lock.json``.
 
 ``run`` checks the lock, checks out the robot at the locked commit and the verifier at the
@@ -62,7 +58,7 @@ from pathlib import Path
 
 import yaml
 
-from capability_verifier import evaluator_pin, evidence_lock
+from capability_verifier import evidence_lock
 from capability_verifier.repin import DIGEST, TAG
 
 FORMAT = "livingproof-verification-lock/0.1.0"
@@ -85,7 +81,6 @@ V2_SHAPE = {
     "plan": (),
     "world": ("id", "version"),
     "configurations": (),
-    "evaluators": ("livingproof-evaluator-scenario",),
 }
 DEFINITION_FORMAT = "livingproof-verification-definition/0.1.0"
 # walk-hallway.yml is the thin wrapper existing callers keep. scenario.yml runs whatever
@@ -466,11 +461,8 @@ def _v2_details(lock: dict) -> list[str]:
         plan = {}
     # walk-hallway records its speed in the plan. Another scenario (walk-corner) may leave
     # it to the scenario's parameter file; when present it is still a number.
-    hallway = isinstance(scenario, str) and scenario.split("@", 1)[0] == "walk-hallway"
     speed = plan.get("command_speed")
-    if (hallway or "command_speed" in plan) and (
-        isinstance(speed, bool) or not isinstance(speed, (int, float))
-    ):
+    if "command_speed" in plan and (isinstance(speed, bool) or not isinstance(speed, (int, float))):
         problems.append("plan.command_speed must be a number")
     world = lock.get("world")
     if isinstance(world, dict):
@@ -490,13 +482,6 @@ def _v2_details(lock: dict) -> list[str]:
         problems.extend(
             _pin_problems("releases.reporter", releases["reporter"], require_digest=True)
         )
-    evaluators = lock.get("evaluators") if isinstance(lock.get("evaluators"), dict) else {}
-    problems.extend(
-        _pin_problems(
-            "evaluators.livingproof-evaluator-scenario",
-            evaluators.get("livingproof-evaluator-scenario"),
-        )
-    )
     return problems
 
 
@@ -576,9 +561,8 @@ def check(definition: Path, work: Path, workflow: Path | None = None) -> dict:
         problems.append("robot.commit is not a full commit sha")
     elif repository_ok and lock["format"] == FORMAT_V2:
         # 0.2.0 owns releases. Compare the robot tree, not a robot verification.lock.json,
-        # and compare the evaluator pin with the verifier checkout that installs it.
+        # Validate the caller input files at the locked robot commit.
         problems.extend(pinned_robot_problems(lock, work / "robot"))
-        problems.extend(evaluator_install_problems(lock, work / "verifier"))
     elif repository_ok:
         raw = show(r["repository"], r["commit"], r["lock"]["path"], work / "robot")
         if sha256(raw) != r["lock"]["sha256"]:
@@ -767,14 +751,6 @@ def pinned_robot_problems(lock: dict, dest: Path) -> list[str]:
     return problems
 
 
-def evaluator_install_problems(lock: dict, dest: Path) -> list[str]:
-    """The locked evaluator pin against the verifier checkout that ``uv sync`` installs."""
-    pin = lock["evaluators"]["livingproof-evaluator-scenario"]
-    verifier = lock["releases"]["verifier"]
-    checkout(verifier["repository"], verifier["commit"], dest)
-    return evaluator_pin.evaluator_pin_problems(pin["repository"], pin["tag"], pin["commit"], dest)
-
-
 def prepare_evidence_inputs(
     lock: dict, robot: Path, caller_lock: Path, *, work: Path | None = None
 ) -> dict:
@@ -817,11 +793,22 @@ def prepare_evidence_inputs(
 
 
 def tally(verification: Path) -> dict:
-    statuses = [t.get("status") for t in json.loads(verification.read_text())["trials"]]
-    return {s: statuses.count(s) for s in sorted(set(statuses))}
+    document = json.loads(verification.read_text())
+    decisions = document.get("decisions") if isinstance(document, dict) else None
+    if not isinstance(decisions, list):
+        raise DefinitionError("judgments.json must contain a decisions list")
+    statuses = []
+    for decision in decisions:
+        status = decision.get("status") if isinstance(decision, dict) else None
+        if status not in {"PASS", "FAIL", "INSUFFICIENT_EVIDENCE"}:
+            raise DefinitionError("judgments.json contains an invalid decision status")
+        statuses.append(status)
+    return {status: statuses.count(status) for status in sorted(set(statuses))}
 
 
-def run(definition: Path, out: Path, *, reporter: str = "docker") -> dict:
+def run(
+    definition: Path, out: Path, *, reporter: str = "docker", evaluators: Path | None = None
+) -> dict:
     out = out.resolve()
     work = out / ".work"
     from capability_verifier.resolved_pins import apply_resolved_pins
@@ -861,7 +848,6 @@ def run(definition: Path, out: Path, *, reporter: str = "docker") -> dict:
     adapter = sh(step(wf, "Robot adapter from pyproject.toml"), robot, gh, work / "a.out")["ref"]
     sh(step(wf, "Robot and configuration profiles valid"), robot, {**gh, "ADAPTER": adapter})
     subprocess.run(["uv", "sync", "--locked", "-q"], cwd=verifier, check=True)
-    sh(first_step(wf, ("Scenario catalog", "Walk-hallway catalog")), verifier, gh)
     bindir = reporter_shim(lock, reporter, work)
     summary = {"definition": definition.name, "bundle-version": bundle, "configurations": {}}
     for conf in lock["robot"]["configurations"]:
@@ -871,6 +857,8 @@ def run(definition: Path, out: Path, *, reporter: str = "docker") -> dict:
             "ADAPTER": adapter,
             "BUNDLE_VERSION": bundle,
             "LIVINGPROOF_VERIFIER_VERSION": v["tag"].lstrip("v"),
+            "SOURCE_COMMIT": v["commit"],
+            "EVALUATORS": evaluators.read_text() if evaluators is not None else "",
         }
         shutil.rmtree(robot / "artifacts" / "evidence" / conf, ignore_errors=True)
         sh(step(wf, "Evidence (observations only"), robot, env)
@@ -881,12 +869,13 @@ def run(definition: Path, out: Path, *, reporter: str = "docker") -> dict:
         for name in ("evidence", "verified"):
             shutil.rmtree(verifier / name, ignore_errors=True)
         shutil.copytree(dest / "evidence", verifier / "evidence")
-        sh(step(wf, "Assess every trial"), verifier, env)
+        sh(step(wf, "Scenario catalog from the declared lock"), verifier, env)
+        sh(step(wf, "Run only declared evaluators"), verifier, env)
         shutil.move(verifier / "verified", dest / "verified")
         shutil.rmtree(verifier / "evidence")
         env["PATH"] = f"{bindir}{os.pathsep}{os.environ['PATH']}"
         sh(step(wf, "Validate, then render"), dest, env)
-        summary["configurations"][conf] = tally(dest / "verified" / "verification.json")
+        summary["configurations"][conf] = tally(dest / "verified" / "judgments.json")
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary
 
@@ -903,6 +892,9 @@ def main(argv=None, prog: str = "python3 -m capability_verifier.definition") -> 
     rn.add_argument("definition", type=Path)
     rn.add_argument("--out", type=Path, default=Path("artifacts/runs"))
     rn.add_argument("--reporter", choices=("docker", "source"), default="docker")
+    rn.add_argument(
+        "--evaluators", type=Path, help="only these declaration lines execute; omitted means none"
+    )
     a = ap.parse_args(argv)
     try:
         return _main(a)
@@ -927,7 +919,10 @@ def _main(a) -> int:
         print(f"wrote {lock_path(a.definition)}; review it before committing")
     else:
         summary = run(
-            a.definition, a.out / load_definition(a.definition)["id"], reporter=a.reporter
+            a.definition,
+            a.out / load_definition(a.definition)["id"],
+            reporter=a.reporter,
+            evaluators=a.evaluators,
         )
         print(json.dumps(summary, indent=2))
     return 0

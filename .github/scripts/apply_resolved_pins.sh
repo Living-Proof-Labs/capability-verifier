@@ -22,7 +22,6 @@ pin=${RESOLVED_PIN_FILE:-$lock}
 verifier_commit_raw=$(jq -r '.releases.verifier.commit' "$lock")
 verifier_image_raw=$(jq -r '.releases.verifier | if .image then .image + ":" + (.tag | ltrimstr("v")) + "@" + .digest else "" end' "$lock")
 reporter_image_raw=$(jq -r '.releases.reporter.image + ":" + (.releases.reporter.tag | ltrimstr("v")) + "@" + .releases.reporter.digest' "$lock")
-evaluator_commit_raw=$(jq -r '(.evaluators // {})["livingproof-evaluator-scenario"].commit // empty' "$pin")
 
 commit_pattern='^[0-9a-f]{40}$'
 
@@ -85,7 +84,6 @@ resolve_commit() {
   if [[ ! "$given" =~ $commit_pattern ]]; then
     fail "$label must be a 40-character lowercase hexadecimal SHA (got $(printf '%q' "$given"))"
   fi
-  # livingproof-evaluator-scenario has no default, so a missing tag is a refusal.
   if [ -z "$tag" ]; then
     fail "$label: lock has no tag"
   fi
@@ -156,11 +154,6 @@ resolve_image "$reporter_image_raw" "${RESOLVED_REPORTER_IMAGE:-}" \
 reporter_image=$pin_value
 reporter_image_source=$pin_source
 
-resolve_commit "$evaluator_commit_raw" "${RESOLVED_EVALUATOR_COMMIT:-}" \
-  "$(field '(.evaluators // {})["livingproof-evaluator-scenario"].tag // empty' "$pin")" \
-  "evaluator-commit" '(.evaluators // {})["livingproof-evaluator-scenario"].commit // empty' "$pin"
-evaluator_commit=$pin_value
-evaluator_commit_source=$pin_source
 
 write_json() {
   local file=$1
@@ -200,19 +193,10 @@ if [ "$reporter_image_source" = "input" ]; then
       --arg n "$parsed_name" --arg d "$parsed_digest"
   fi
 fi
-if [ "$evaluator_commit_source" = "input" ]; then
-  write_json "$pin" '
-    .evaluators = (.evaluators // {})
-    | .evaluators["livingproof-evaluator-scenario"] = (.evaluators["livingproof-evaluator-scenario"] // {})
-    | .evaluators["livingproof-evaluator-scenario"].commit = $c
-  ' --arg c "$evaluator_commit"
-fi
 
 printf 'verifier-commit=%s\n' "$verifier_commit"
 printf 'verifier-image=%s\n' "$verifier_image"
 printf 'reporter-image=%s\n' "$reporter_image"
-printf 'evaluator-commit=%s\n' "$evaluator_commit"
 printf 'verifier-commit-source=%s\n' "$verifier_commit_source"
 printf 'verifier-image-source=%s\n' "$verifier_image_source"
 printf 'reporter-image-source=%s\n' "$reporter_image_source"
-printf 'evaluator-commit-source=%s\n' "$evaluator_commit_source"

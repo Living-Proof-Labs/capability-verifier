@@ -1033,8 +1033,12 @@ def _place(bundle_path: Path, records: list[Record]) -> None:
     bundle = load_object(bundle_path.read_text(encoding="utf-8"))
     for record in records:
         if record.kind == "scenario":
-            # Scenario files are what the report reads. A failure here must not
-            # invent an integrity card.
+            if record.outcome != "result" or not record.documents:
+                raise Refusal(
+                    f"declared evaluator {record.evaluator_id}: {record.outcome}: "
+                    f"{record.note or 'no result'}"
+                )
+            # Stored grading results are contract data, not a built-in evaluator.
             if record.documents:
                 _attach_scenario(bundle, record.documents)
             provenance = _scenario_provenance(record)
@@ -1063,12 +1067,8 @@ def _place(bundle_path: Path, records: list[Record]) -> None:
                 record.note or "no result",
             )
             continue
-        collect._attach_not_run(
-            bundle,
-            "failure",
-            record.note or "no result",
-            refused=record.outcome == "refused",
-            evaluator=record.evaluator_id,
+        raise Refusal(
+            f"declared evaluator {record.evaluator_id}: {record.outcome}: {record.note or 'no result'}"
         )
     bundle_path.write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
 

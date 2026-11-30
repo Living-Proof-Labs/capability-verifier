@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""What the report job's checkout needs for ``collect.py`` to run there (PR 289 edges).
+"""Collector standalone compatibility and workflow no-copy boundaries.
 
-The report job runs ``python3 workflow-src/src/capability_verifier/collect.py`` in the
-reporter container. That is a script run: its own directory is ``sys.path[0]``, the package is
-not installed, and only the standard library is there. These tests pin what makes that work, and
-close the gaps a hand check found in the copy guard: a pasted chunk with a short line in it, or
-fewer than six lines, was not seen.
+The collector remains executable as a standalone standard-library script. The current
+workflow calls it from the verifier's bundle writer; the report job only renders
+that completed bundle. Keep standalone compatibility and guard against pasted
+collector logic, including fragments separated by short or blank lines.
 """
 
 from __future__ import annotations
@@ -27,7 +26,7 @@ REPORT = JOBS["report"]["steps"]
 
 
 def test_collect_py_imports_only_the_standard_library():
-    """The report container has no capability_verifier package, so a sibling import fails there."""
+    """Standalone collection needs no installed sibling package or third-party dependency."""
     tree = ast.parse(COLLECT.read_text(encoding="utf-8"))
     modules = set()
     for node in ast.walk(tree):
@@ -48,7 +47,7 @@ def test_no_module_beside_collect_py_shadows_a_standard_library_module():
 
 
 def test_collect_py_runs_as_a_bare_script_without_the_package_or_site_packages(tmp_path):
-    """The reporter image runs it with nothing installed. ``-S`` leaves out site-packages."""
+    """The public script interface works without site-packages (``-S``)."""
     env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path)}
     usage = subprocess.run(
         [sys.executable, "-S", str(COLLECT)],
@@ -93,17 +92,9 @@ def test_the_checkout_is_pinned_like_every_other_checkout_in_the_workflow():
     assert re.fullmatch(r"actions/checkout@[0-9a-f]{40}", next(iter(pins)))
 
 
-def test_the_checkout_path_is_not_a_directory_the_report_job_uses():
-    """workflow-src must not collide with the downloaded bundle, the results or the reports."""
-    (checkout,) = [s for s in REPORT if str(s.get("uses", "")).startswith("actions/checkout@")]
-    path = checkout["with"]["path"]
-    used = {
-        str(step["with"]["path"])
-        for step in REPORT
-        if str(step.get("uses", "")).startswith("actions/download-artifact@")
-    } | {"reports", "verified", "evaluator-results", "links"}
-    assert path not in used
-    assert all(
-        not path.startswith(f"{other}/") and not other.startswith(f"{path}/") for other in used
-    )
-    assert not Path(path).is_absolute() and ".." not in Path(path).parts
+def test_report_renders_verified_bundle_without_a_source_checkout():
+    """Collection already completed in verify; report consumes only its artifact."""
+    assert not any(str(s.get("uses", "")).startswith("actions/checkout@") for s in REPORT)
+    render = next(s for s in REPORT if s.get("name", "").startswith("Validate, then render"))
+    assert "livingproof-capability-report validate verified/bundle/manifest.json" in render["run"]
+    assert "collect.py" not in render["run"]

@@ -128,9 +128,8 @@ def test_substituted_thresholds_fail(tmp_path):
 
 def test_the_report_job_copies_thresholds_into_the_uploaded_directory():
     text = (ROOT / ".github/workflows/scenario.yml").read_text(encoding="utf-8")
-    command = (
-        "python3 workflow-src/src/capability_verifier/collect.py "
-        "verified/bundle/manifest.json evaluator-results reports"
-    )
+    command = "if [ -d verified/reports ]; then cp -a verified/reports/. reports/; fi"
     assert command in text
+    assert text.index("mkdir -p reports") < text.index(command)
+    assert text.index(command) < text.index("--format json -o reports/report.json")
     assert "path: reports/" in text

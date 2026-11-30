@@ -23,7 +23,7 @@ RUN --mount=type=secret,id=ca,required=false \
     if [ -s /run/secrets/ca ]; then export SSL_CERT_FILE=/run/secrets/ca GIT_SSL_CAINFO=/run/secrets/ca; fi; \
     task -t Taskfile.runtime.yml setup
 ENTRYPOINT ["task", "-t", "Taskfile.runtime.yml"]
-CMD ["demo"]
+CMD ["verify"]
 
 # Development container: match the host workspace owner rather than relaxing Git trust.
 FROM runtime AS development
