@@ -769,3 +769,18 @@ The lower-level artifact collector leaves off any result file that is not valid 
 the evaluator (id and version, or "unknown" when the file cannot be read). It does
 not make judgments. The declared execution path validates results before aggregation:
 a missing, refused or malformed expected grading result cannot yield a grade.
+
+
+### Verifier image name transition
+
+New releases publish the executor image at
+`ghcr.io/living-proof-labs/capability-verifier:<semver>@sha256:<digest>`.
+The Docker build target, native AMD64/ARM64 checks, and immutable version guard
+remain unchanged. Existing `capability-verifier-hallway` image locks and historical
+release records remain valid; new releases do not publish a second alias.
+
+Consumers must first verify the new release's canonical image and index digest,
+then update their image resolver and release lock together. Do not rename an old
+image reference: its historical version is not published in the new repository.
+The Reports Action currently constructs the old repository name and needs its own
+reviewed consumer update after the canonical release is available.

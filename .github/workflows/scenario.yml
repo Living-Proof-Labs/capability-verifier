@@ -38,7 +38,7 @@ on:
       verifier-image:
         description: >-
           Optional verifier image ref resolved from the release tag:
-          ghcr.io/living-proof-labs/capability-verifier-hallway:<semver>@sha256:<64 hex>.
+          ghcr.io/living-proof-labs/capability-verifier:<semver>@sha256:<64 hex>.
           Empty keeps the lock. When the lock ref is present and different, the plan fails.
         type: string
         default: ''

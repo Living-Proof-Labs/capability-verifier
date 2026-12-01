@@ -110,3 +110,17 @@ def test_gate_passes_only_on_complete_success():
                 assert (_run_gate(results, event).returncode == 0) is expect_ok, (event, job, bad)
     assert _run_gate({}, "pull_request").returncode != 0
     assert _run_gate({j: "success" for j in GATE_NEEDS}, "issue_comment").returncode != 0
+
+
+def test_release_publishes_only_canonical_executor_image():
+    text = _text()
+    canonical = "ghcr.io/living-proof-labs/capability-verifier"
+    for job in ("hallway-image-tag", "hallway-image-build", "hallway-image-merge"):
+        block = text.split(f"\n  {job}:\n", 1)[1].split("\n  hallway-", 1)[0]
+        assert f"IMAGE: {canonical}\n" in block
+        assert f"IMAGE: {canonical}-hallway" not in block
+    assert f"REF: {canonical}@" in text
+    assert "--target hallway" in text
+    assert "push-by-digest=true,name-canonical=true,push=true" in text
+    assert "hallway_index_platforms.py" in text
+    assert text.count("hallway-tag-absent.sh") == 2
