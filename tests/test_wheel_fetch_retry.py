@@ -67,7 +67,21 @@ def test_locked_setup_and_clean_install_share_the_retry_boundary():
     assert "from uv_release_retry import run_with_archive_retry" in SCRIPT.read_text()
 
 
-def test_setup_wrapper_preserves_locked_arguments_across_retry(tmp_path):
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["sync", "--locked", "--no-python-downloads"],
+        [
+            "pip",
+            "install",
+            "--no-cache",
+            "-q",
+            "livingproof@git+https://github.com/Living-Proof-Labs/livingproof@v1.4.9",
+            ".",
+        ],
+    ],
+)
+def test_wrapper_preserves_arguments_across_retry(tmp_path, arguments):
     import os
 
     executable = tmp_path / "uv"
@@ -84,9 +98,7 @@ def test_setup_wrapper_preserves_locked_arguments_across_retry(tmp_path):
         [
             "python",
             str(Path(__file__).parents[1] / "tools/uv_release_retry.py"),
-            "sync",
-            "--locked",
-            "--no-python-downloads",
+            *arguments,
         ],
         env={
             **os.environ,
@@ -98,4 +110,18 @@ def test_setup_wrapper_preserves_locked_arguments_across_retry(tmp_path):
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert counter.read_text().splitlines() == ["sync --locked --no-python-downloads"] * 2
+    assert counter.read_text().splitlines() == [" ".join(arguments)] * 2
+
+
+def test_executor_install_uses_same_bounded_retry_without_changing_pins():
+    dockerfile = (Path(__file__).parents[1] / "Dockerfile").read_text()
+    assert "COPY tools/uv_release_retry.py /tmp/cv/uv_release_retry.py" in dockerfile
+    assert (
+        "VIRTUAL_ENV=/opt/lpl python3 uv_release_retry.py pip install --no-cache -q" in dockerfile
+    )
+    assert (
+        '"livingproof @ git+https://github.com/Living-Proof-Labs/livingproof@${LIVINGPROOF_REF}" .'
+        in dockerfile
+    )
+    assert "ARG LIVINGPROOF_REF=v1.4.9" in dockerfile
+    assert "rm -rf /tmp/cv" in dockerfile
