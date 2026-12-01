@@ -141,7 +141,7 @@ resolve_image "$verifier_image_raw" "${RESOLVED_VERIFIER_IMAGE:-}" \
   '.releases.verifier.image // empty' '.releases.verifier.digest // empty' \
   '.releases.verifier.tag // empty' "$lock" \
   "verifier-image" \
-  "ghcr.io/living-proof-labs/capability-verifier-hallway:<semver>@sha256:<64 hex>"
+  "ghcr.io/living-proof-labs/capability-verifier:<semver>@sha256:<64 hex>"
 verifier_image=$pin_value
 verifier_image_source=$pin_source
 

@@ -20,7 +20,7 @@ COMMIT = re.compile(r"^[0-9a-f]{40}$")
 SEMVER = r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
 # apply_resolved_pins.sh loads these two strings. Do not copy them into the shell.
 VERIFIER_IMAGE_PATTERN = (
-    rf"^ghcr\.io/living-proof-labs/capability-verifier-hallway:{SEMVER}@sha256:[0-9a-f]{{64}}$"
+    rf"^ghcr\.io/living-proof-labs/capability-verifier(-hallway)?:{SEMVER}@sha256:[0-9a-f]{{64}}$"
 )
 REPORTER_IMAGE_PATTERN = (
     rf"^ghcr\.io/living-proof-labs/livingproof-capability-report:{SEMVER}@sha256:[0-9a-f]{{64}}$"
@@ -86,7 +86,7 @@ def _check_image(
 ) -> tuple[str, str, str]:
     if pattern.fullmatch(given) is None:
         requirement = (
-            "ghcr.io/living-proof-labs/capability-verifier-hallway:<semver>@sha256:<64 hex>"
+            "ghcr.io/living-proof-labs/capability-verifier:<semver>@sha256:<64 hex>"
             if release_name == "verifier"
             else (
                 "ghcr.io/living-proof-labs/livingproof-capability-report image, "

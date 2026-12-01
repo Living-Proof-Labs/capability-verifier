@@ -614,3 +614,22 @@ def test_prepare_evidence_inputs_writes_the_filled_lock(tmp_path, monkeypatch):
     evidence = json.loads((robot / "verification.lock.json").read_text())
     assert evidence["format"] == "livingproof-verification-lock/1.0.0"
     assert evidence["releases"]["verifier"]["commit"] == OTHER_SHA
+
+
+def test_canonical_image_through_real_plan_and_lock_check(tmp_path):
+    body = _lock()
+    image = VERIFIER_IMAGE.replace("capability-verifier-hallway", "capability-verifier")
+    body["releases"]["verifier"]["image"] = image.split(":", 1)[0]
+    robot = tmp_path / "robot"
+    done, written = _run(robot, body, _pins(RESOLVED_VERIFIER_IMAGE=image))
+    assert done.returncode == 0, done.stderr
+    assert written["releases"]["verifier"]["image"] == image.split(":", 1)[0]
+    assert _problems(robot) == []
+
+
+@pytest.mark.parametrize("name", ["capability-verifier-extra", "capability-verifier-hallway-extra"])
+def test_other_image_names_refused_by_real_plan(tmp_path, name):
+    image = VERIFIER_IMAGE.replace("capability-verifier-hallway", name)
+    done, written = _run(tmp_path / "robot", _lock(), _pins(RESOLVED_VERIFIER_IMAGE=image))
+    assert done.returncode != 0
+    assert written == _lock()

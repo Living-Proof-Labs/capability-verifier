@@ -14,7 +14,7 @@ the runner also rewrites its ``[tool.uv.sources]`` line in pyproject.toml to tha
 reruns ``uv lock``. The workflow reads every other ref straight from the lock.
 
 The verifier entry may carry ``image`` (the hallway image,
-``ghcr.io/living-proof-labs/capability-verifier-hallway``); walk-hallway.yml then runs its
+``ghcr.io/living-proof-labs/capability-verifier``); walk-hallway.yml then runs its
 evidence, verify and media jobs in ``image:X.Y.Z@digest``.
 
 ``--check`` fails while any ref is PENDING_RELEASE, while an image entry has no sha256 digest,
@@ -49,7 +49,9 @@ MANIFESTS = (
     "application/vnd.docker.distribution.manifest.v2+json"
 )
 RUNNER_DIST = "livingproof-sim-mujoco"
-VERIFIER_IMAGE = "ghcr.io/living-proof-labs/capability-verifier-hallway"
+VERIFIER_IMAGE = "ghcr.io/living-proof-labs/capability-verifier"
+# Existing immutable locks remain usable; only the canonical name is newly published.
+VERIFIER_IMAGES = {VERIFIER_IMAGE, VERIFIER_IMAGE + "-hallway"}
 SOURCE = re.compile(rf"^{RUNNER_DIST}\s*=\s*\{{(?P<body>[^}}]*)\}}", re.MULTILINE)
 
 
@@ -121,7 +123,7 @@ def check(lock: dict, pyproject: str, resolver=None, digester=None) -> list[str]
         ):
             problems.append(f"releases.{name} has an image but no sha256 digest")
     verifier_image = lock["releases"].get("verifier", {}).get("image")
-    if verifier_image is not None and verifier_image != VERIFIER_IMAGE:
+    if verifier_image is not None and verifier_image not in VERIFIER_IMAGES:
         problems.append(f"releases.verifier.image is {verifier_image!r}, not {VERIFIER_IMAGE}")
     if re.search(r"^\S+\s*=\s*\{[^}]*\bpath\s*=", pyproject, re.MULTILINE):
         problems.append("pyproject.toml has a path-pinned dependency")
