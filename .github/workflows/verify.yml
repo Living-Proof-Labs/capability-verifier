@@ -210,7 +210,7 @@ jobs:
     # a single source; do not replace the alias with a second independently mutable pin.
     runs-on: ubuntu-24.04
     container:
-      image: &verifier-test-image ghcr.io/living-proof-labs/capability-verifier-hallway:2.7.1@sha256:f701a353ef00959b4a33fd3a1c8d0fa623576ff8a056fbb0802568042ee7d676
+      image: &verifier-test-image ghcr.io/living-proof-labs/capability-verifier-hallway:2.14.0@sha256:3f97c6910e27a98ba97dc114e8d537b2c1acdcd728696186428fa3e48ae3019c
       options: --user root
     env:
       LOCKED_IMAGE: *verifier-test-image
