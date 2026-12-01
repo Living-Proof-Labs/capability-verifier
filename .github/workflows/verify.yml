@@ -268,46 +268,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
+          ref: ${{ needs.release.outputs.git-tag }}
+          fetch-depth: 0
           persist-credentials: false
-      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
-        with:
-          version: '3.54.0'
-      # The report job may have run in an earlier attempt than this one (a "re-run failed jobs"
-      # after a flaky documentation test keeps report's attempt-1 artifact), so match any attempt
-      # of this run and use the newest. github.run_attempt is this job's attempt, not report's.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: verifier-${{ needs.verify.outputs.source-version }}-runs-amd64-${{ github.run_id }}-*
-          path: verified-runs-attempts
-      - name: Use the newest report attempt's verified runs
-        env:
-          PREFIX: verifier-${{ needs.verify.outputs.source-version }}-runs-amd64-${{ github.run_id }}-
-        run: |
-          latest=$(find verified-runs-attempts -mindepth 1 -maxdepth 1 -type d -name "$PREFIX*" \
-            | sed "s|^verified-runs-attempts/$PREFIX||" | sort -n | tail -n1)
-          [ -n "$latest" ] || { echo "no $PREFIX<attempt> artifact in this run" >&2; exit 1; }
-          echo "using ${PREFIX}${latest}"
-          mv "verified-runs-attempts/${PREFIX}${latest}" verified-runs
-      - name: Name bundles for the actual new release
+      - name: Bind the verified image index to the release source
         env:
           RELEASE_TAG: ${{ needs.release.outputs.git-tag }}
-        run: task -t Taskfile.reporter.yml release
-      - uses: actions/download-artifact@v4.3.0
-        with:
-          name: capability-reports-amd64-${{ github.sha }}
-          path: reports
-      - name: Verify report checksums before release publication
-        run: (cd reports && sha256sum -c SHA256SUMS)
-      - name: Attach verified reports, publish draft release, and verify public downloads
+          RELEASE_COMMIT: ${{ needs.release.outputs.commit }}
+          IMAGE: ${{ needs.hallway-image-merge.outputs.image }}
+          DIGEST: ${{ needs.hallway-image-merge.outputs.digest }}
+        run: |
+          test "$RELEASE_COMMIT" = "$GITHUB_SHA"
+          docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw > image-index.json
+          python3 tools/release_image.py --tag "$RELEASE_TAG" --commit "$RELEASE_COMMIT" \
+            --image "$IMAGE" --digest "$DIGEST" --index image-index.json --output release-image
+          (cd release-image && sha256sum -c SHA256SUMS)
+      - name: Publish verified image metadata and verify public downloads
         uses: Living-Proof-Labs/collaboration-guidelines/.github/actions/publish-draft-release@v9.12.0
         with:
           tag: ${{ needs.release.outputs.git-tag }}
+          asset-policy: strict
           assets: |
-            reports/report.*
-            reports/SHA256SUMS
-            release-runs/*.zip
-            release-runs/CATALOG.md
-            release-runs/BUNDLE-SHA256SUMS
+            release-image/release-image.json
+            release-image/image-index.json
+            release-image/SHA256SUMS
 
   hallway-image-tag:
     # Version tags are never retagged: an existing image:<version> fails the release. Only an
@@ -396,6 +380,7 @@ jobs:
       VERSION: ${{ needs.hallway-image-tag.outputs.version }}
     outputs:
       digest: ${{ steps.create.outputs.digest }}
+      image: ${{ steps.create.outputs.image }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -424,6 +409,7 @@ jobs:
           digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -er .digest)
           docker buildx imagetools inspect "$IMAGE@$digest" --raw | python3 .github/scripts/hallway_index_platforms.py
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
       - name: Record the index digest in the release notes
         env:
           GH_TOKEN: ${{ github.token }}
