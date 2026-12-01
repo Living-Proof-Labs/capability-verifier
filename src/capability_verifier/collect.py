@@ -9,9 +9,8 @@ A result whose ``evaluator.kind`` is ``integrity`` is run-level. It is appended
 once to the ``evaluator_results`` list of the first trial result of the
 assessment run whose ``run_id`` is its ``integrity.run.id``, the same list every
 other evaluator's results are in (#329). A result whose run id names no
-assessment run attaches to no run. More than one integrity evaluator per run is kept. A failed integrity result
-that names an assessment run marks each assessment run ``INCONCLUSIVE`` and never
-changes the robot grade; one that names no assessment run changes no run.
+assessment run attaches to no run. More than one integrity evaluator per run is kept. Collection preserves the evaluator's status as data without changing any
+robot grade or run conclusion.
 
 A result whose ``evaluator.kind`` is ``advisory`` is stored at
 ``assessment.advisory_results[<evaluator.id>]``. The value is that result
@@ -21,14 +20,14 @@ also stores ``assessment.advisory_provenance[<id>]`` for each advisory record,
 and ``assessment.advisory_not_run[<id>]`` when that record failed or was
 refused. A bundle with no advisory evaluator has none of those three keys.
 
-A declared Scenario line runs in the trial job, away from this collection. The loader
+A declared grading line runs in the trial job, away from this collection. The loader
 writes ``<evaluator id>.scenario-provenance.json`` beside the scenario results it
 uploads, and the collector stores that record at
 ``assessment.scenario_provenance[<evaluator id>]``: ``line``, ``repo``, ``ref``,
 ``commit``, ``descriptor_sha256``, ``package_name`` and ``installed_version``. The trial
 and media jobs write the same record, which is stored once; two different records for
 one evaluator fail the collection. The record does not grade. A bundle with no declared
-Scenario line has no ``scenario_provenance``.
+grading line has no ``scenario_provenance``.
 
 An advisory result may cite ``advisory.details_file``. The file at that
 relative path is copied into the report output, and its SHA-256 has to match
@@ -36,10 +35,9 @@ the citation. A missing file, different bytes, a substituted path, or a path
 outside the contract fails the collection. The manifest is left unchanged
 when that happens.
 
-Collecting result files never invents a missing-integrity record. The loader
-stores ``assessment.integrity_not_run`` when a declared integrity evaluator
-fails or is refused. That record marks each assessment run ``INCONCLUSIVE``.
-The collector writes no text into the report files (#320).
+Collection never invents missing-evaluator results or judgments. Execution
+failures are operational refusals in the declaration runner. The collector
+writes no report HTML.
 
 A result that cites ``thresholds.json`` keeps that input reference. The file
 at the cited path is copied into the report output, and its SHA-256 has to
@@ -453,8 +451,7 @@ def _write_thresholds(report_dir: Path, exports: dict[str, bytes]) -> None:
 
 
 def _is_integrity(document: dict) -> bool:
-    # Temporary until livingproof-evaluator#118 moves the INCONCLUSIVE rule to the
-    # generic contract. It only routes a result with no trial id and feeds that rule.
+    # Contract kind determines placement only; it never determines a judgment.
     evaluator = document.get("evaluator")
     return isinstance(evaluator, dict) and evaluator.get("kind") == "integrity"
 
@@ -509,23 +506,6 @@ def repeated_advisory_index(document: dict) -> str | None:
 _GRADED_STATUSES = frozenset({"COMPLETED", "ERROR"})
 
 
-def _integrity_failed(document: dict) -> bool:
-    """True only when the integrity run was judged and failed.
-
-    A 1.2.0 INCONCLUSIVE run (no check applied) and any run status this
-    collector does not recognise are not graded, so neither is a failure
-    (livingproof-evaluator#38: a 1.x minor may add run statuses).
-    """
-    payload = document.get("integrity") if isinstance(document.get("integrity"), dict) else {}
-    run = payload.get("run") if isinstance(payload.get("run"), dict) else {}
-    status = run.get("test_system_status")
-    if isinstance(status, str) and status not in _GRADED_STATUSES:
-        return False
-    if run.get("success") is False or run.get("conclusion") == "INCONCLUSIVE":
-        return True
-    return isinstance(status, str) and status != "COMPLETED"
-
-
 def _integrity_targets(bundle: dict, run_id: object) -> list[dict]:
     """The trial results a run-level result is appended to: the run it names.
 
@@ -559,26 +539,15 @@ def _integrity_targets(bundle: dict, run_id: object) -> list[dict]:
 def _attach_integrity(bundle: dict, documents: list[dict]) -> None:
     """Append run-level results to the ordinary ``evaluator_results`` lists.
 
-    A failed integrity result that names an assessment run marks each assessment
-    run ``INCONCLUSIVE`` and never changes the robot grade. One that names no
-    assessment run changes no run.
+    Preserve reported statuses as data. This function never computes a grade
+    or conclusion, and unmatched run identities attach to no run.
     """
     if not documents:
         return
-    assessment = bundle.get("assessment")
-    runs = (
-        assessment.get("runs")
-        if isinstance(assessment, dict) and isinstance(assessment.get("runs"), list)
-        else []
-    )
-    run_ids = {run.get("run_id") for run in runs if isinstance(run, dict)}
-    failed = False
     for document in documents:
         payload = document.get("integrity")
         run = payload.get("run") if isinstance(payload, dict) else None
         run_id = run.get("id") if isinstance(run, dict) else None
-        if isinstance(run_id, str) and run_id in run_ids and _integrity_failed(document):
-            failed = True
         for result in _integrity_targets(bundle, run_id):
             entries = result.get("evaluator_results")
             if entries is None:
@@ -587,11 +556,6 @@ def _attach_integrity(bundle: dict, documents: list[dict]) -> None:
             if not isinstance(entries, list):
                 raise TypeError(f"result {result.get('id')!r} evaluator_results is not a list")
             entries.append(document)
-    if not failed:
-        return
-    for run in runs:
-        if isinstance(run, dict):
-            run["conclusion"] = "INCONCLUSIVE"
 
 
 def _attach_advisory(bundle: dict, documents: list[dict]) -> None:
@@ -742,7 +706,7 @@ def _take_scenario_provenance(path: Path, document: dict, taken: dict[str, dict]
 
 
 def _attach_scenario_provenance(bundle: dict, evaluator: str, provenance: dict) -> None:
-    """Store one declared Scenario line's resolved pin. It does not grade."""
+    """Store one declared grading line's resolved pin. It does not grade."""
     _advisory_map(bundle, "scenario_provenance")[evaluator] = provenance
 
 
@@ -760,36 +724,6 @@ def _attach_advisory_not_run(bundle: dict, evaluator: str, outcome: str, reason:
         "outcome": outcome,
         "reason": _advisory_reason(reason),
     }
-
-
-def _attach_not_run(
-    bundle: dict,
-    job_result: str,
-    reason: str,
-    *,
-    evaluator: str,
-    refused: bool = False,
-) -> None:
-    """Record a missing integrity result for one declared evaluator.
-
-    The loader calls this when that evaluator fails or is refused. Collecting
-    result files does not.
-    """
-    assessment = bundle.get("assessment")
-    if not isinstance(assessment, dict):
-        assessment = {}
-        bundle["assessment"] = assessment
-    assessment["integrity_not_run"] = {
-        "evaluator": evaluator,
-        "job_result": job_result,
-        "reason": reason,
-    }
-    if refused:
-        assessment["integrity_not_run"]["refused"] = True
-    runs = assessment.get("runs") if isinstance(assessment.get("runs"), list) else []
-    for run in runs:
-        if isinstance(run, dict):
-            run["conclusion"] = "INCONCLUSIVE"
 
 
 def main(argv: list[str] | None = None) -> int:

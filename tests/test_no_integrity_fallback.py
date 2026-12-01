@@ -45,7 +45,7 @@ def test_workflows_have_no_hardcoded_integrity_fallback():
     assert "run-integrity-repository" not in outputs
     assert "run-integrity-tag" not in outputs
     description = scenario[True]["workflow_call"]["inputs"]["evaluators"]["description"]
-    assert "no Run Integrity card" in description
+    assert "Empty runs none" in description
     assert "integrity_job" not in inspect.signature(collect).parameters
     assert "RUN_INTEGRITY_RESULT" not in inspect.getsource(main)
     readme = (ROOT / "README.md").read_text(encoding="utf-8")

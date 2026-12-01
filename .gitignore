@@ -8,3 +8,5 @@ artifacts/
 .specs-hallway/
 .worlds/
 *.egg-info/
+build/
+dist/

@@ -104,9 +104,9 @@ def test_a_committed_caller_lock_is_rejected_before_jq(tmp_path):
     assert "jq-was-invoked" not in unset.stderr
 
 
-def test_the_plan_accepts_a_matching_evaluator_pin(tmp_path):
-    """The plan step's pin check is not only tested in the failing direction."""
-    from test_walk_hallway_workflow import _PIN_COMMIT, _run_plan_pin
-
-    done = _run_plan_pin(tmp_path / "plan", installed_commit=_PIN_COMMIT, git_commit=_PIN_COMMIT)
-    assert done.returncode == 0, done.stderr
+def test_plan_does_not_require_a_named_evaluator_pin():
+    """Only caller declarations select evaluators; planning must not import a named pin checker."""
+    assert "capability_verifier.evaluator_pin" not in WORKFLOW
+    assert "RESOLVED_EVALUATOR_COMMIT" not in WORKFLOW
+    assert "EVALUATORS: ${{ inputs.evaluators }}" in WORKFLOW
+    assert "--evaluators evaluators.txt" in WORKFLOW

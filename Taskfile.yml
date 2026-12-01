@@ -37,39 +37,7 @@ tasks:
     cmds:
       - mkdir -p artifacts
       - docker compose run --build --rm verifier verify
-  demo:
-    desc: Build the runtime and execute the fixture hello-world
-    cmds:
-      - mkdir -p artifacts
-      - docker compose run --build --rm verifier demo
-  bundle:
-    desc: Export portable result bundles through the prepared runtime
-    cmds:
-      - mkdir -p artifacts
-      - docker compose run --build --rm verifier bundle
-  matrix:
-    desc: Export four released execution coordinates plus separate evidence controls
-    cmds:
-      - mkdir -p artifacts
-      - docker compose run --build --rm verifier matrix
-  matrix:report:
-    desc: Check a versioned installed reporter image against the matrix and controls
-    cmds:
-      - bash tools/matrix_report.sh
-  demo:inputs:
-    desc: Export five related fixture manifests
-    cmds:
-      - mkdir -p artifacts
-      - docker compose run --build --rm verifier demo:inputs
-  demo:report:
-    desc: Package and test self-contained ZIPs with released reporter 1.6.0
-    cmds:
-      - bash tools/demo_report.sh
-  demo:runs:
-    desc: Produce the catalog and portable run ZIPs
-    cmds:
-      - task: demo:inputs
-      - task: demo:report
+
   docs:
     desc: Build the Markdown manual in the shared runtime
     cmds:
@@ -86,3 +54,8 @@ tasks:
     desc: Check the downloaded artifact using its shipped preview instructions
     cmds:
       - docker compose run --build --rm verifier docs:archive:check
+  consumer:smoke:
+    desc: Exercise declared grading fixtures and the pinned released Reporter without simulation
+    cmds:
+      - mkdir -p artifacts
+      - docker compose run --build --rm verifier consumer:smoke

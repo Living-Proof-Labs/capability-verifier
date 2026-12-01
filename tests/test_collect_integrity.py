@@ -3,8 +3,7 @@
 
 The collector used to append only by scenario.trial_id, so an integrity
 result was skipped. Results are stored in the ordinary evaluator results (#329);
-more than one integrity evaluator per run is kept. A failure marks the run INCONCLUSIVE
-and never changes the robot grade.
+more than one integrity evaluator per run is kept. A failure is retained without changing the run conclusion or robot grade.
 """
 
 from __future__ import annotations
@@ -95,8 +94,9 @@ def _robot_grades(bundle: dict) -> tuple:
     )
 
 
-def test_integrity_failure_is_inconclusive_and_leaves_the_robot_grade(tmp_path):
+def test_integrity_failure_preserves_conclusions_and_robot_grade(tmp_path):
     bundle, _ = _bundle(tmp_path)
+    conclusions = [run.get("conclusion") for run in bundle["assessment"]["runs"]]
     grades = _robot_grades(bundle)
     assert grades[0] == ["PASS"]
     downloads = tmp_path / "downloads"
@@ -109,9 +109,8 @@ def test_integrity_failure_is_inconclusive_and_leaves_the_robot_grade(tmp_path):
     assert _robot_grades(bundle) == grades
     stored = stored_by_id(bundle)
     assert stored["livingproof-run-integrity"]["integrity"]["run"]["test_system_status"] == "ERROR"
-    for run in bundle["assessment"]["runs"]:
-        assert run["conclusion"] == "INCONCLUSIVE"
-        assert run["grade"] == "PASS"
+    assert [run.get("conclusion") for run in bundle["assessment"]["runs"]] == conclusions
+    assert all(run["grade"] == "PASS" for run in bundle["assessment"]["runs"])
 
 
 def test_two_integrity_evaluators_are_both_kept(tmp_path):

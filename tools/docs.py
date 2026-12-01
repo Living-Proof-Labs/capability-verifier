@@ -130,6 +130,7 @@ def build():
     stage.mkdir(parents=True)
     mapping = {
         "README.md": "index.md",
+        "docs/declared-evaluators.md": "docs/declared-evaluators.md",
         ".github/PAGES.md": "pages.md",
         "docs/documentation.md": "docs/documentation.md",
         "docs/matrix-validation.md": "docs/matrix-validation.md",
@@ -182,7 +183,6 @@ def build():
                 + "\n```\n"
             )
     (stage / "tasks.md").write_text("\n".join(tasks))
-    feature = (ROOT / ".specs/specs/v1/reference.feature").read_text()
     statuses = []
     for case in cases:
         status = (
@@ -196,19 +196,14 @@ def build():
     lines = [
         "# Scenarios and results",
         "",
-        "Released robot-capability-specs v1.1.0, unmodified CC BY 4.0 scenario source.",
-        "These are recorded fixture expectations, not robot safety certification.",
-        "",
-        "```gherkin",
-        feature,
-        "```",
+        "Declared evaluator orchestration and current-input integrity checks.",
+        "Synthetic fixture PASS/FAIL are test expectations, not robot verdicts.",
         "",
         "## Executed inventory",
         "",
-        "Every case below comes from the same verification JUnit report. The five",
-        "`tests.test_reference` cases execute the feature above; the remaining",
-        "cases cover the matrix, bundles and regression. Installed reporter archive",
-        "consumption has separate native CI results. No line coverage is measured.",
+        "Every case below comes from this checkout's verification JUnit report.",
+        "Installed consumer/package checks have separate CI evidence.",
+        "No line coverage is measured.",
         "",
         "| Test identity | Status |",
         "| --- | --- |",

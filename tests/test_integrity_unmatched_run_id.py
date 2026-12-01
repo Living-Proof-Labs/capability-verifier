@@ -3,9 +3,8 @@
 
 A result bound to a run by ``integrity.run.id`` goes only onto that run's first
 trial result. A result whose run id matches no run's ``run_id`` appears on no run
-(Rivet, 30 Nov). A failed unmatched result changes no run, not even to
-INCONCLUSIVE. Both kinds can arrive together, and a failed bound result still
-marks every run INCONCLUSIVE.
+(Rivet, 30 Nov). Neither a failed unmatched result nor a failed bound result
+changes any run conclusion or grade. Both kinds can arrive together.
 """
 
 from __future__ import annotations
@@ -64,14 +63,19 @@ def test_a_run_id_that_names_no_run_appears_on_no_run(how, tmp_path):
 @pytest.mark.parametrize("ok", [True, False])
 def test_bound_and_unmatched_results_together(ok, how, tmp_path):
     bundle = _two_runs(_bundle(tmp_path)[0])
+    grades = _robot_grades(bundle)
+    assessment = copy.deepcopy(bundle["assessment"])
     documents = [
         _document(BOUND, "run-a", ok=ok),
         _document(UNBOUND, "no-such-run", ok=True),
     ]
     _place(bundle, documents, tmp_path, how)
     assert _placed(bundle) == {"run-a": [BOUND], "run-b": []}
-    conclusions = [run.get("conclusion") for run in bundle["assessment"]["runs"]]
-    assert conclusions == ([None, None] if ok else ["INCONCLUSIVE", "INCONCLUSIVE"])
+    assert bundle["assessment"] == assessment
+    assert _robot_grades(bundle) == grades
+    by_id = {result["id"]: result for result in bundle["results"]}
+    first = by_id[bundle["assessment"]["runs"][0]["result_ids"][0]]
+    assert first["evaluator_results"] == [documents[0]]
 
 
 @pytest.mark.parametrize("how", ["collected", "declared"])

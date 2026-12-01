@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reviewer coverage for run-level integrity collection (livingproof-evaluator-run#3, #141).
 
-A failed integrity result changes nothing but the runs' conclusion and the
-stored integrity result: the robot's decisions and every other bundle field
+A failed integrity result changes only the stored integrity result: the robot's decisions and every other bundle field
 stay byte-for-byte. A run-level result alone invents no other per-trial evaluator result (#329).
 Integrity-only collection succeeds and writes no Scenario card. A stray
 trial result that does not append still fails, even when an integrity
@@ -15,6 +14,7 @@ import copy
 import json
 from pathlib import Path
 
+import pytest
 import test_collect_integrity as base
 
 from capability_verifier.collect import collect, main
@@ -28,7 +28,6 @@ def _write(directory: Path, document: dict) -> None:
 
 def _strip_integrity(bundle: dict) -> dict:
     bundle = copy.deepcopy(bundle)
-    assessment = bundle.get("assessment") or {}
     for result in bundle.get("results") or []:
         entries = [
             document
@@ -39,20 +38,27 @@ def _strip_integrity(bundle: dict) -> dict:
             result["evaluator_results"] = entries
         else:
             result.pop("evaluator_results", None)
-    for run in assessment.get("runs") or []:
-        if isinstance(run, dict):
-            run.pop("conclusion", None)
     return bundle
 
 
-def test_failed_integrity_changes_only_the_run_conclusion(tmp_path):
+@pytest.mark.parametrize("conclusion", [None, "PASS", "INCONCLUSIVE"])
+def test_failed_integrity_changes_only_stored_integrity(tmp_path, conclusion):
     bundle, _ = base._bundle(tmp_path)
     assert (bundle.get("assessment") or {}).get("runs"), "fixture needs assessment runs"
+    if conclusion is not None:
+        for run in bundle["assessment"]["runs"]:
+            run["conclusion"] = conclusion
     before = copy.deepcopy(bundle)
     results = tmp_path / "results"
     _write(results, base._integrity("livingproof-run-integrity", ok=False))
     after = collect(bundle, results)
-    assert all(run.get("conclusion") == "INCONCLUSIVE" for run in after["assessment"]["runs"])
+    assert after["assessment"]["runs"] == before["assessment"]["runs"]
+    assert (
+        base.stored_by_id(after)["livingproof-run-integrity"]["integrity"]["run"][
+            "test_system_status"
+        ]
+        == "ERROR"
+    )
     assert _strip_integrity(after) == _strip_integrity(before), "robot fields changed"
 
 

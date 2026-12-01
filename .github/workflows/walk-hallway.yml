@@ -50,13 +50,6 @@ on:
           Empty keeps the lock. When the lock ref is present and different, the plan fails.
         type: string
         default: ''
-      evaluator-commit:
-        description: >-
-          Optional evaluators.livingproof-evaluator-scenario.commit resolved from
-          the release tag (40 lowercase hexadecimal characters). Empty keeps the
-          lock. When the lock commit is present and different, the plan fails.
-        type: string
-        default: ''
       artifact-prefix:
         description: Prefix for artifact names, unique per call when fanning out
         type: string
@@ -118,7 +111,6 @@ jobs:
       verifier-commit: ${{ inputs.verifier-commit }}
       verifier-image: ${{ inputs.verifier-image }}
       reporter-image: ${{ inputs.reporter-image }}
-      evaluator-commit: ${{ inputs.evaluator-commit }}
       artifact-prefix: ${{ inputs.artifact-prefix }}
       comment: ${{ inputs.comment }}
       check: ${{ inputs.check }}

@@ -4,8 +4,7 @@
 There is no separate ``assessment.integrity_results`` slot. A run-level result is
 appended once to the ordinary ``evaluator_results`` list of the first trial result
 of each assessment run, which is the list the reporter reads for every evaluator.
-A failed integrity result still marks the runs INCONCLUSIVE and never changes the
-robot grade.
+A failed integrity result is retained without changing any run conclusion or robot grade.
 """
 
 from __future__ import annotations
@@ -89,35 +88,35 @@ def _assert_ordinary(bundle: dict, document: dict) -> None:
 def test_collected_integrity_result_is_in_the_ordinary_list(tmp_path):
     bundle = _bundle(tmp_path)
     grades = _grades(bundle)
+    assessment = copy.deepcopy(bundle["assessment"])
     document = _integrity(ok=True)
     downloads = tmp_path / "downloads"
     _write(downloads, document)
     collect(bundle, downloads)
     _assert_ordinary(bundle, document)
     assert _grades(bundle) == grades
-    for run in bundle["assessment"]["runs"]:
-        assert "conclusion" not in run
+    assert bundle["assessment"] == assessment
 
 
-def test_failed_integrity_result_is_ordinary_and_still_inconclusive(tmp_path):
+def test_failed_integrity_result_is_ordinary_and_preserves_run_assessment(tmp_path):
     bundle = _bundle(tmp_path)
     grades = _grades(bundle)
+    assessment = copy.deepcopy(bundle["assessment"])
     document = _integrity(ok=False)
     downloads = tmp_path / "downloads"
     _write(downloads, document)
     collect(bundle, downloads)
     _assert_ordinary(bundle, document)
     assert _grades(bundle) == grades
-    for run in bundle["assessment"]["runs"]:
-        assert run["conclusion"] == "INCONCLUSIVE"
+    assert bundle["assessment"] == assessment
 
 
 def test_declared_integrity_result_is_placed_in_the_ordinary_list(tmp_path):
     bundle = _bundle(tmp_path)
     grades = _grades(bundle)
+    assessment = copy.deepcopy(bundle["assessment"])
     document = _integrity(ok=False)
     evaluators.PLACERS["integrity"](bundle, [copy.deepcopy(document)])
     _assert_ordinary(bundle, document)
     assert _grades(bundle) == grades
-    for run in bundle["assessment"]["runs"]:
-        assert run["conclusion"] == "INCONCLUSIVE"
+    assert bundle["assessment"] == assessment

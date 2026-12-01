@@ -48,13 +48,13 @@ def test_the_wheel_install_script_installs_a_clean_runtime_only_venv():
     assert "dev group" in text or "dependency-groups" in text or "no dev group" in text
     assert "walk_packages" in text
     assert "refusal.document_schema" in text
-    assert "tools/verify_hallway.py" in text or "verify_hallway.py" in text
+    assert "capability_verifier.run" in text
     assert "evidence-2.0.0" in text
     assert "corner" in text and "g1-stock" in text
     assert "PYTHONPATH" in text
     assert "repo src is on sys.path" in text or "src is on sys.path" in text
-    assert "--overrides" in text
-    assert "override-dependencies" in text
+    assert "--overrides" not in text
+    assert "dependency_overrides" not in text
 
 
 def test_the_built_wheel_includes_package_data_json(tmp_path):

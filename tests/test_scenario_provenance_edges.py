@@ -22,14 +22,6 @@ TRIAL = "playground-seed-01"
 DIGEST = "d" * 64
 
 
-@pytest.fixture(autouse=True)
-def _thresholds(monkeypatch):
-    monkeypatch.setattr(
-        "capability_verifier.evaluators._hallway_thresholds",
-        lambda manifest: {"time_limit": 1, "lateral_limit": 1, "half_width": 1, "fall_height": 1},
-    )
-
-
 def test_the_bundle_placement_stores_the_record_the_file_carries(tmp_path):
     """``loader --bundle`` places the same seven fields the uploaded file carries."""
     bundle, dest = _bundle(tmp_path)
