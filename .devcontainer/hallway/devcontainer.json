@@ -1,6 +1,6 @@
 {
   "name": "G1 hallway demo (same image as walk-hallway.yml)",
-  "image": "ghcr.io/living-proof-labs/capability-verifier-hallway:2.7.1@sha256:f701a353ef00959b4a33fd3a1c8d0fa623576ff8a056fbb0802568042ee7d676",
+  "image": "ghcr.io/living-proof-labs/capability-verifier-hallway:6.0.0@sha256:3f7542a5644d29c9d32a0626f223861e46180e07495277d648693f0907fa8b4a",
   "remoteUser": "lpl",
   "updateRemoteUserUID": true,
   "overrideCommand": true,
