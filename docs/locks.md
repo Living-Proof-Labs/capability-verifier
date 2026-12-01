@@ -125,7 +125,7 @@ or image ref it checked, and the run uses that value.
 | Input | Lock field | Accepted value |
 | --- | --- | --- |
 | `verifier-commit` | `releases.verifier.commit` | 40 lowercase hexadecimal characters |
-| `verifier-image` | `releases.verifier.image`, `releases.verifier.tag` and `releases.verifier.digest`, joined as `image:tag@digest` | `ghcr.io/living-proof-labs/capability-verifier-hallway:<semver>@sha256:<64 hex>` |
+| `verifier-image` | `releases.verifier.image`, `releases.verifier.tag` and `releases.verifier.digest`, joined as `image:tag@digest` | `ghcr.io/living-proof-labs/capability-verifier:<semver>@sha256:<64 hex>` |
 | `reporter-image` | `releases.reporter.image`, `releases.reporter.tag` and `releases.reporter.digest`, joined the same way | `ghcr.io/living-proof-labs/livingproof-capability-report:<semver>@sha256:<64 hex>` |
 
 `<semver>` is `MAJOR.MINOR.PATCH`: three numeric parts, no leading zeros, and no
@@ -170,7 +170,7 @@ check is not compared with the lock. The messages are:
 
 ```text
 verifier-commit must be a 40-character lowercase hexadecimal SHA (got <value>)
-verifier-image must be ghcr.io/living-proof-labs/capability-verifier-hallway:<semver>@sha256:<64 hex> (got <value>)
+verifier-image must be ghcr.io/living-proof-labs/capability-verifier:<semver>@sha256:<64 hex> (got <value>)
 reporter-image must be ghcr.io/living-proof-labs/livingproof-capability-report image, tag <semver>, digest sha256:<64 hex> (got <value>)
 ```
 

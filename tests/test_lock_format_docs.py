@@ -386,7 +386,7 @@ def test_checker_messages_are_documented():
         "does not match the commit for tag": ROOT / ".github/scripts/apply_resolved_pins.sh",
         "lock has no tag": ROOT / ".github/scripts/apply_resolved_pins.sh",
         "does not match releases.verifier.tag": ROOT / ".github/scripts/apply_resolved_pins.sh",
-        "ghcr.io/living-proof-labs/capability-verifier-hallway:<semver>@sha256:<64 hex>": (
+        "ghcr.io/living-proof-labs/capability-verifier:<semver>@sha256:<64 hex>": (
             ROOT / ".github/scripts/apply_resolved_pins.sh"
         ),
         "ghcr.io/living-proof-labs/livingproof-capability-report image, tag <semver>, digest sha256:<64 hex>": (
