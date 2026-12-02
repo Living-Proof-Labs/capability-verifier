@@ -1,22 +1,41 @@
 {
-  "name": "Capability verifier runtime",
+  "name": "Capability Verifier development",
   "build": {
     "dockerfile": "../Dockerfile",
     "context": "..",
-    "target": "development"
+    "target": "development",
+    "options": [
+      "--secret",
+      "id=ca,src=${localEnv:DEV_CA_BUNDLE:/dev/null}"
+    ]
   },
+  "workspaceFolder": "/workspace/verifier",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace/verifier,type=bind",
   "overrideCommand": true,
-  "postCreateCommand": "task -t Taskfile.runtime.yml setup",
+  "postCreateCommand": ". /usr/local/bin/dev-ca-env.sh && task -t Taskfile.runtime.yml setup",
   "customizations": {
     "vscode": {
       "extensions": [
         "ms-python.python"
-      ]
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "/workspace/verifier/.venv/bin/python"
+      }
     }
   },
-  "remoteUser": "developer",
+  "remoteUser": "vscode",
   "updateRemoteUserUID": true,
   "containerEnv": {
-    "LIVINGPROOF_VERIFIER_VERSION": "dev"
-  }
+    "LIVINGPROOF_VERIFIER_VERSION": "dev",
+    "VERIFIER_DEVELOPMENT_CONTAINER": "1",
+    "HTTP_PROXY": "${localEnv:HTTP_PROXY}",
+    "HTTPS_PROXY": "${localEnv:HTTPS_PROXY}",
+    "NO_PROXY": "${localEnv:NO_PROXY}",
+    "http_proxy": "${localEnv:http_proxy}",
+    "https_proxy": "${localEnv:https_proxy}",
+    "no_proxy": "${localEnv:no_proxy}"
+  },
+  "mounts": [
+    "source=${localEnv:DEV_CA_BUNDLE:/dev/null},target=/run/livingproof/extra-ca.crt,type=bind,readonly"
+  ]
 }

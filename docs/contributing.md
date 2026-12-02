@@ -55,11 +55,20 @@ run its post-create setup and execute the runtime verification tasks inside the
 container. The same check gates releases. It tests the container configuration,
 not GitHub Codespaces account provisioning or the hosted editor connection.
 
-The Task installer is downloaded with curl and its pinned SHA-256 is checked
-before execution. This avoids depending on a builder's support for remote
-`ADD --checksum`; a download or checksum failure stops the image build.
+The default development target starts from the digest-pinned Living Proof
+development image for Linux AMD64 and ARM64. It reuses Python 3.12, uv, Task,
+and the shared proxy and certificate helpers. The only additional system tool
+is jq for Verifier's pinned-input tests. The mounted workspace runs its own
+locked setup at creation and uses its own `.venv` and current `src/`, not an
+installed copy from the base image. Development Containers matches the
+non-root `vscode` user's ID to the host without relaxing Git trust.
 
-The development target adds a non-root `developer` user to the same runtime.
-Development Containers matches that user's identifier to the host workspace owner,
-so Git can read its history without a trust exception. Development runs explicitly
-identify their producer as `dev`, never as a released verifier version.
+For a host that needs an additional CA, set `DEV_CA_BUNDLE` to an absolute PEM
+path before opening the container or running `task devcontainer:verify`.
+The build uses it as a temporary secret for apt; the development container
+mounts it read-only for its existing Git and Python trust helper.
+
+The host Task/Compose runtime, documentation image, and hallway
+devcontainer and release image are unchanged. Their separate build paths do
+not use the shared development base. Development runs identify their
+producer as `dev`, never as a released Verifier version.
