@@ -60,7 +60,8 @@ development image for Linux AMD64 and ARM64. It reuses Python 3.12, uv, Task,
 and the shared proxy and certificate helpers. The only additional system tool
 is jq for Verifier's pinned-input tests. The mounted workspace runs its own
 locked setup at creation and uses its own `.venv` and current `src/`, not an
-installed copy from the base image. Development Containers matches the
+installed copy from the base image. Nested fixture checkouts also get their own
+`.venv`; their locked sync never replaces Verifier's dependencies. Development Containers matches the
 non-root `vscode` user's ID to the host without relaxing Git trust.
 
 For a host that needs an additional CA, set `DEV_CA_BUNDLE` to an absolute PEM

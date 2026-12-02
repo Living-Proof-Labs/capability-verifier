@@ -42,7 +42,8 @@ RUN --mount=type=secret,id=ca,required=false set -eu; \
     apt-get "$@" install -y --no-install-recommends jq; \
     if [ -n "$ca_dir" ]; then rm -r "$ca_dir"; fi; \
     rm -rf /var/lib/apt/lists/*
-ENV UV_PROJECT_ENVIRONMENT=/workspace/verifier/.venv UV_PYTHON_DOWNLOADS=never
+# A nested uv --directory must select the nested checkout's own environment.
+ENV UV_PROJECT_ENVIRONMENT=.venv UV_PYTHON_DOWNLOADS=never
 ENV PATH="/workspace/verifier/.venv/bin:${PATH}"
 WORKDIR /workspace/verifier
 USER vscode

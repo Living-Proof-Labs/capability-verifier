@@ -11,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from importlib.metadata import distribution, version
 from pathlib import Path
 
 import yaml
@@ -114,7 +115,8 @@ class DevcontainerBuildTests(unittest.TestCase):
             r"^FROM ", dockerfile.split("AS development", 1)[1], maxsplit=1, flags=re.MULTILINE
         )[0]
         self.assertIn("USER vscode", development)
-        self.assertIn("UV_PROJECT_ENVIRONMENT=/workspace/verifier/.venv", development)
+        self.assertIn("UV_PROJECT_ENVIRONMENT=.venv", development)
+        self.assertNotIn("UV_PROJECT_ENVIRONMENT=/", development)
         self.assertIn("install -y --no-install-recommends jq", development)
         self.assertNotIn("task -t", development)
         self.assertNotIn("COPY ", development)
@@ -141,6 +143,7 @@ class DevcontainerBuildTests(unittest.TestCase):
         self.assertNotEqual(os.getuid(), 0)
         self.assertEqual(ROOT, Path("/workspace/verifier"))
         self.assertEqual(Path(sys.prefix).resolve(), ROOT / ".venv")
+        self.assertEqual(os.environ["UV_PROJECT_ENVIRONMENT"], ".venv")
         self.assertEqual(
             Path(capability_verifier.__file__).resolve(),
             ROOT / "src/capability_verifier/__init__.py",
@@ -152,6 +155,34 @@ class DevcontainerBuildTests(unittest.TestCase):
         self.assertEqual(
             subprocess.check_output(["jq", "-cn", '{"native":true}'], text=True).strip(),
             '{"native":true}',
+        )
+
+    @unittest.skipUnless(
+        os.environ.get("VERIFIER_DEVELOPMENT_CONTAINER") == "1", "devcontainer only"
+    )
+    def test_nested_locked_sync_cannot_replace_verifier_dependencies(self):
+        self.assertEqual(os.environ["UV_PROJECT_ENVIRONMENT"], ".venv")
+        reporter = distribution("livingproof-capability-report")
+        schema = reporter.locate_file("livingproof_capability_report/bundle.schema.json")
+        before = (reporter.version, version("ruff"), schema.read_bytes())
+        with tempfile.TemporaryDirectory() as directory:
+            nested = Path(directory)
+            (nested / "pyproject.toml").write_text(
+                '[project]\nname = "devcontainer-nested-probe"\nversion = "0.0.0"\n'
+                'requires-python = ">=3.12,<3.13"\ndependencies = []\n'
+            )
+            subprocess.run(["uv", "lock", "--offline", "--directory", directory], check=True)
+            subprocess.run(
+                ["uv", "sync", "--locked", "--offline", "--directory", directory], check=True
+            )
+            self.assertTrue((nested / ".venv/bin/python").is_file())
+        self.assertEqual(
+            (
+                version("livingproof-capability-report"),
+                version("ruff"),
+                schema.read_bytes(),
+            ),
+            before,
         )
 
     def test_release_waits_for_devcontainer(self):
