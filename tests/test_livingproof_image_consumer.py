@@ -60,7 +60,15 @@ def test_workflow_is_targeted_and_read_only():
     assert not any("permissions" in job for job in (fixture, render))
     assert [row["arch"] for row in render["strategy"]["matrix"]["include"]] == ["amd64", "arm64"]
     assert "${{ needs.fixture.outputs.artifact-id }}" == render["steps"][1]["with"]["artifact-ids"]
-    assert "tools/consumer_smoke.py fixtures" in fixture["steps"][3]["run"]
+    assert (
+        'tools/consumer_smoke.py "$RUNNER_TEMP/livingproof-image-fixtures"'
+        in fixture["steps"][3]["run"]
+    )
+    assert fixture["steps"][4]["with"]["path"] == ("${{ runner.temp }}/livingproof-image-fixtures/")
+    assert render["steps"][1]["with"]["path"] == "${{ runner.temp }}/livingproof-image-fixtures"
+    assert '"$RUNNER_TEMP/livingproof-image-fixtures"' in render["steps"][2]["run"]
+    assert '"$RUNNER_TEMP/livingproof-image-results"' in render["steps"][2]["run"]
+    assert render["steps"][3]["with"]["path"] == "${{ runner.temp }}/livingproof-image-results/"
     assert "--no-dev" in fixture["steps"][3]["run"]
     assert not any(
         label in WORKFLOW.read_text()
@@ -143,3 +151,44 @@ def test_refuses_regressions(input_data, fault):
         assert not log.exists()
     elif fault == "image-architecture":
         assert len(log.read_text().splitlines()) == 2
+
+
+def test_fixture_generation_preserves_checkout_fixtures(tmp_path):
+    workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
+    command = workflow["jobs"]["fixture"]["steps"][3]["run"]
+    checkout = tmp_path / "checkout"
+    stock = checkout / "fixtures"
+    stock.mkdir(parents=True)
+    (stock / "retained.txt").write_text("stock repository file")
+    runner_temp = tmp_path / "runner temp"
+    runner_temp.mkdir()
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    for name, body in {
+        "git": "printf '%040d\n' 1",
+        "python": 'test "$1" = tools/uv_release_retry.py',
+        "uv": (
+            'test "$1" = run; test "$5" = python; '
+            'test "$6" = tools/consumer_smoke.py; '
+            'test "$7" = "$RUNNER_TEMP/livingproof-image-fixtures"; mkdir -- "$7"'
+        ),
+    }.items():
+        executable = binaries / name
+        executable.write_text(f"#!/bin/sh\nset -eu\n{body}\n")
+        executable.chmod(0o700)
+    result = subprocess.run(
+        ["bash", "-ec", command],
+        cwd=checkout,
+        env={
+            **os.environ,
+            "PATH": f"{binaries}:{os.environ['PATH']}",
+            "RUNNER_TEMP": str(runner_temp),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert list(stock.iterdir()) == [stock / "retained.txt"]
+    assert (stock / "retained.txt").read_text() == "stock repository file"
+    assert list(runner_temp.iterdir()) == [runner_temp / "livingproof-image-fixtures"]
