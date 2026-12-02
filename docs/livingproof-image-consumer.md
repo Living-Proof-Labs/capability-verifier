@@ -2,9 +2,9 @@
 
 # Living Proof image consumer smoke
 
-Capability Verifier uses the released Living Proof 2.2.6 image for a separate
+Capability Verifier uses the released Living Proof 2.2.10 image for a separate
 compatibility check. The image digest pins both native Linux platforms. It
-already includes Capability Report 4.0.19 and Common 1.0.51. The workflow
+already includes Capability Report 5.0.5 and Common 1.0.51. The workflow
 does not install or update packages in that image.
 
 One job generates bundles with the existing retained Unitree G1 evidence and

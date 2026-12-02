@@ -16,8 +16,8 @@ SCRIPT = ROOT / "tools/smoke_livingproof_image.sh"
 WORKFLOW = ROOT / ".github/workflows/livingproof-image-consumer.yml"
 ARCH = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
 REF = (
-    "ghcr.io/living-proof-labs/livingproof:2.2.6"
-    "@sha256:fb3c8a0a640e9220f42d281a103acfa1dc272c01923c7abeec67aef1b00a0857"
+    "ghcr.io/living-proof-labs/livingproof:2.2.10"
+    "@sha256:758979daf94f5ba4afec8fabaf89db4a30ee4982627ae2403ad1e17e9d0c2e4d"
 )
 ACCEPTED = {"none": None, "pass": "PASS", "fail": "FAIL"}
 REFUSED = {"missing", "refused", "error", "dependency", "wrong-reference"}
