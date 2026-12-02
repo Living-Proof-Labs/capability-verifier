@@ -88,6 +88,8 @@ jobs:
         with:
           artifact-ids: ${{ needs.fixture.outputs.artifact-id }}
           path: ${{ runner.temp }}/livingproof-image-fixtures
+          # ID mode nests files under the artifact name unless merged flat.
+          merge-multiple: true
       - name: Render with the installed Reporter on native Linux, offline
         run: |
           bash tools/smoke_livingproof_image.sh "${{ matrix.arch }}" \

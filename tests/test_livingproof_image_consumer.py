@@ -6,6 +6,7 @@ import os
 import platform
 import subprocess
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 import yaml
@@ -192,3 +193,31 @@ def test_fixture_generation_preserves_checkout_fixtures(tmp_path):
     assert list(stock.iterdir()) == [stock / "retained.txt"]
     assert (stock / "retained.txt").read_text() == "stock repository file"
     assert list(runner_temp.iterdir()) == [runner_temp / "livingproof-image-fixtures"]
+
+
+def test_artifact_id_archive_round_trips_into_renderer(tmp_path, input_data):
+    workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
+    upload = workflow["jobs"]["fixture"]["steps"][4]["with"]
+    download = workflow["jobs"]["render"]["steps"][1]["with"]
+    source, output, log, env = input_data
+    artifact_name = upload["name"].replace("${{ github.run_attempt }}", "1")
+    zip_path = tmp_path / "uploaded.zip"
+    with ZipFile(zip_path, "w", ZIP_DEFLATED) as archive:
+        for path in source.rglob("*"):
+            if path.is_file():
+                archive.write(path, path.relative_to(source))
+
+    runner_temp = tmp_path / "render runner"
+    destination = runner_temp / download["path"].removeprefix("${{ runner.temp }}/")
+    # download-artifact v4.3.0 uses the artifact name as an extra directory
+    # for downloads by ID unless merge-multiple is explicitly enabled.
+    extracted = (
+        destination if download.get("merge-multiple") == "true" else (destination / artifact_name)
+    )
+    with ZipFile(zip_path) as archive:
+        archive.extractall(extracted)
+
+    result = run((destination, output, log, env))
+    assert result.returncode == 0, result.stderr
+    assert (destination / "results.json").read_bytes() == (source / "results.json").read_bytes()
+    assert len(list(output.glob("*.html"))) == 3
