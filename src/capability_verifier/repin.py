@@ -11,17 +11,16 @@ Each tag is resolved with ``git ls-remote`` against the entry's GitHub repositor
 with an ``image`` (the reporter) also records ``digest``: the registry's manifest digest for
 ``image:X.Y.Z``, read anonymously from GHCR, so CI runs ``image:X.Y.Z@digest``. Pinning
 the runner also rewrites its ``[tool.uv.sources]`` line in pyproject.toml to that tag and
-reruns ``uv lock``. The workflow reads every other ref straight from the lock.
+reruns ``uv lock``. For a registry-backed runner, checking instead binds the generated\n``uv.lock`` to the same release tag and verifies the canonical published artifacts.\nThe workflow installs that exact lock with ``uv sync --locked``.
 
 The verifier entry may carry ``image`` (the hallway image,
 ``ghcr.io/living-proof-labs/capability-verifier``); walk-hallway.yml then runs its
 evidence, verify and media jobs in ``image:X.Y.Z@digest``.
 
 ``--check`` fails while any ref is PENDING_RELEASE, while an image entry has no sha256 digest,
-while the verifier image is not the hallway image, while the runner source in
-pyproject.toml is not the locked tag, if any dependency is path-pinned, and when a locked tag
+while the verifier image is not the hallway image, when the runner Git source or registry lock differs from the locked tag, if any dependency\nis path-pinned, and when a locked tag
 does not resolve (``git ls-remote``) to its locked commit or a locked image tag's registry
-digest is not its locked digest. ``--offline`` skips those last two checks.
+digest is not its locked digest. ``--offline`` only checks local structure and identities,\nnot remote tag, image or PyPI publication.
 Stdlib only, so CI can run it before installing anything.
 """
 
@@ -36,6 +35,11 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+if __package__:
+    from . import registry_runner
+else:  # invoked by the reusable workflow as a file relative to the verifier checkout
+    import registry_runner
+
 LOCK = "verification.lock.json"
 PYPROJECT = "pyproject.toml"
 PENDING = "PENDING_RELEASE"
@@ -48,7 +52,7 @@ MANIFESTS = (
     "application/vnd.oci.image.manifest.v1+json, "
     "application/vnd.docker.distribution.manifest.v2+json"
 )
-RUNNER_DIST = "livingproof-sim-mujoco"
+RUNNER_DIST = registry_runner.DIST
 VERIFIER_IMAGE = "ghcr.io/living-proof-labs/capability-verifier"
 # Existing immutable locks remain usable; only the canonical name is newly published.
 VERIFIER_IMAGES = {VERIFIER_IMAGE, VERIFIER_IMAGE + "-hallway"}
@@ -102,7 +106,9 @@ def runner_source(text: str) -> str | None:
     return m.group("body").strip() if m else None
 
 
-def check(lock: dict, pyproject: str, resolver=None, digester=None) -> list[str]:
+def check(
+    lock: dict, pyproject: str, resolver=None, digester=None, *, uv_lock=None, publication=None
+) -> list[str]:
     """Problems with the lock; with ``resolver`` also every tag that does not resolve to its
     locked commit (a moved or deleted tag, or a hand-edited commit); with ``digester`` also
     every image whose ``image:X.Y.Z`` manifest is not the locked digest."""
@@ -128,9 +134,20 @@ def check(lock: dict, pyproject: str, resolver=None, digester=None) -> list[str]
     if re.search(r"^\S+\s*=\s*\{[^}]*\bpath\s*=", pyproject, re.MULTILINE):
         problems.append("pyproject.toml has a path-pinned dependency")
     runner = lock["releases"]["runner"]
-    body = runner_source(pyproject) or ""
-    if runner["tag"] != PENDING and f'tag = "{runner["tag"]}"' not in body:
-        problems.append(f"pyproject.toml {RUNNER_DIST} source is not tag {runner['tag']}: {body}")
+    body = runner_source(pyproject)
+    if runner["tag"] != PENDING:
+        if body is not None:
+            if f'tag = "{runner["tag"]}"' not in body:
+                problems.append(
+                    f"pyproject.toml {RUNNER_DIST} source is not tag {runner['tag']}: {body}"
+                )
+        else:
+            try:
+                files = registry_runner.locked_files(runner, pyproject, uv_lock)
+                if publication is not None:
+                    publication(runner, files)
+            except (KeyError, OSError, TypeError, ValueError) as error:
+                problems.append(f"releases.runner: {error}")
     if resolver is not None:
         for name, ref in lock["releases"].items():
             if not (TAG.fullmatch(ref.get("tag", "")) and SHA.fullmatch(ref.get("commit", ""))):
@@ -227,8 +244,17 @@ def main(argv=None) -> int:
     lock_path, pyproject_path = a.root / a.lock, a.root / PYPROJECT
     lock, pyproject = json.loads(lock_path.read_text()), pyproject_path.read_text()
     if a.check:
-        problems = (
-            check(lock, pyproject) if a.offline else check(lock, pyproject, resolve, image_digest)
+        uv_path = a.root / "uv.lock"
+        uv_lock = None
+        if runner_source(pyproject) is None and uv_path.is_file():
+            uv_lock = uv_path.read_text()
+        problems = check(
+            lock,
+            pyproject,
+            None if a.offline else resolve,
+            None if a.offline else image_digest,
+            uv_lock=uv_lock,
+            publication=None if a.offline else registry_runner.verify_publication,
         )
         for p in problems:
             print(f"NOT RELEASED: {p}")
