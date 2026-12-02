@@ -6,7 +6,7 @@ set -euo pipefail
 arch=${1:?Expected native AMD64 or ARM64}
 fixtures=$(cd -- "${2:?Expected the retained smoke fixture output}" && pwd -P)
 output=${3:?Expected a fresh output directory}
-image=ghcr.io/living-proof-labs/livingproof:2.2.6@sha256:fb3c8a0a640e9220f42d281a103acfa1dc272c01923c7abeec67aef1b00a0857
+image=ghcr.io/living-proof-labs/livingproof:2.2.10@sha256:758979daf94f5ba4afec8fabaf89db4a30ee4982627ae2403ad1e17e9d0c2e4d
 case "$(uname -m):$arch" in
   x86_64:amd64 | aarch64:arm64) ;;
   *) echo "Runner is not native $arch" >&2; exit 2 ;;
@@ -50,7 +50,7 @@ import json
 from pathlib import Path
 import platform
 
-expected = {"livingproof": "2.2.6", "livingproof-capability-report": "4.0.19", "livingproof-common": "1.0.51"}
+expected = {"livingproof": "2.2.10", "livingproof-capability-report": "5.0.5", "livingproof-common": "1.0.51"}
 observed = {}
 for name, version in expected.items():
     package = distribution(name)
