@@ -10,13 +10,14 @@ from pathlib import Path
 
 import pytest
 import yaml
+from test_guidelines_pins import REPO, pinned_versions
 
 ROOT = Path(__file__).parents[1]
 
 
 def test_release_job_uses_verified_image_not_removed_archive_families():
-    jobs = yaml.safe_load((ROOT / ".github/workflows/verify.yml").read_text())["jobs"]
-    job = jobs["release-reports"]
+    workflow = yaml.safe_load((ROOT / ".github/workflows/verify.yml").read_text())
+    job = workflow["jobs"]["release-reports"]
     assert "needs.hallway-image-verify.result == 'success'" in job["if"]
     assert "needs.report.result == 'success'" in job["if"]
     text = str(job)
@@ -26,7 +27,8 @@ def test_release_job_uses_verified_image_not_removed_archive_families():
     assert 'test "$RELEASE_COMMIT" = "$GITHUB_SHA"' in text
     assert job["steps"][0]["with"]["ref"] == "${{ needs.release.outputs.git-tag }}"
     publisher = job["steps"][-1]
-    assert publisher["uses"].endswith("publish-draft-release@v9.12.0")
+    (ref,) = pinned_versions(workflow)
+    assert publisher["uses"] == f"{REPO}/.github/actions/publish-draft-release@{ref}"
     assert publisher["with"]["asset-policy"] == "strict"
     assert publisher["with"]["assets"].split() == [
         "release-image/release-image.json",
