@@ -23,7 +23,7 @@ ENTRYPOINT ["task", "-t", "Taskfile.runtime.yml"]
 CMD ["verify"]
 
 # Shared development tooling only; the runtime/docs/hallway targets stay independent.
-FROM ghcr.io/living-proof-labs/livingproof:2.2.20-development@sha256:cbb4193861a4f2d2a6bb7c73a218d8c4bd75791823eb09cd80e09689bfa6420c AS development
+FROM ghcr.io/living-proof-labs/livingproof:2.2.22-development@sha256:7986addd2f0caf3bdeafd6ad89ee475045027644a2f4e8cb9cf9b87707074b47 AS development
 USER root
 # jq is required by Verifier's pinned-input shell tests, not the shared base.
 RUN --mount=type=secret,id=ca,required=false set -eu; \
