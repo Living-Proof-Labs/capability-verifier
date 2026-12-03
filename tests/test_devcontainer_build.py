@@ -4,10 +4,14 @@
 import hashlib
 import io
 import json
+import os
+import re
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
+from importlib.metadata import distribution, version
 from pathlib import Path
 
 import yaml
@@ -84,7 +88,9 @@ class DevcontainerBuildTests(unittest.TestCase):
 
     def test_runtime_image_installs_jq(self):
         dockerfile = (ROOT / "Dockerfile").read_text()
-        runtime = dockerfile.split("AS runtime", 1)[1].split("AS development", 1)[0]
+        runtime = re.split(
+            r"^FROM ", dockerfile.split("AS runtime", 1)[1], maxsplit=1, flags=re.MULTILINE
+        )[0]
         installs = [
             line.strip()
             for line in runtime.splitlines()
@@ -95,14 +101,89 @@ class DevcontainerBuildTests(unittest.TestCase):
         packages = packages.split(" && ", 1)[0].split()
         self.assertIn("jq", packages)
 
-    def test_default_devcontainer_reuses_runtime(self):
+    def test_default_devcontainer_uses_the_shared_development_target(self):
         config = json.loads((ROOT / ".devcontainer/devcontainer.json").read_text())
+        dockerfile = (ROOT / "Dockerfile").read_text()
         self.assertEqual(config["build"]["dockerfile"], "../Dockerfile")
         self.assertEqual(config["build"]["target"], "development")
-        self.assertEqual(config["remoteUser"], "developer")
+        self.assertRegex(
+            dockerfile,
+            r"(?m)^FROM ghcr\.io/living-proof-labs/livingproof:"
+            r"[0-9]+\.[0-9]+\.[0-9]+-development@sha256:[0-9a-f]{64} AS development$",
+        )
+        development = re.split(
+            r"^FROM ", dockerfile.split("AS development", 1)[1], maxsplit=1, flags=re.MULTILINE
+        )[0]
+        self.assertIn("USER vscode", development)
+        self.assertIn("UV_PROJECT_ENVIRONMENT=.venv", development)
+        self.assertNotIn("UV_PROJECT_ENVIRONMENT=/", development)
+        self.assertIn("install -y --no-install-recommends jq", development)
+        self.assertNotIn("task -t", development)
+        self.assertNotIn("COPY ", development)
+        self.assertEqual(config["workspaceFolder"], "/workspace/verifier")
+        self.assertIn("target=/workspace/verifier,type=bind", config["workspaceMount"])
+        self.assertEqual(config["remoteUser"], "vscode")
         self.assertTrue(config["updateRemoteUserUID"])
         self.assertEqual(config["containerEnv"]["LIVINGPROOF_VERIFIER_VERSION"], "dev")
-        self.assertEqual(config["postCreateCommand"], "task -t Taskfile.runtime.yml setup")
+        self.assertEqual(
+            config["postCreateCommand"],
+            ". /usr/local/bin/dev-ca-env.sh && task -t Taskfile.runtime.yml setup",
+        )
+        self.assertIn("id=ca,src=${localEnv:DEV_CA_BUNDLE:/dev/null}", config["build"]["options"])
+        self.assertIn(
+            "target=/run/livingproof/extra-ca.crt,type=bind,readonly", config["mounts"][0]
+        )
+
+    @unittest.skipUnless(
+        os.environ.get("VERIFIER_DEVELOPMENT_CONTAINER") == "1", "devcontainer only"
+    )
+    def test_development_container_uses_the_mounted_checkout_and_native_tools(self):
+        import capability_verifier
+
+        self.assertNotEqual(os.getuid(), 0)
+        self.assertEqual(ROOT, Path("/workspace/verifier"))
+        self.assertEqual(Path(sys.prefix).resolve(), ROOT / ".venv")
+        self.assertEqual(os.environ["UV_PROJECT_ENVIRONMENT"], ".venv")
+        self.assertEqual(
+            Path(capability_verifier.__file__).resolve(),
+            ROOT / "src/capability_verifier/__init__.py",
+        )
+        self.assertEqual(sys.version_info[:2], (3, 12))
+        for executable in ("uv", "task", "jq"):
+            output = subprocess.check_output([executable, "--version"], text=True)
+            self.assertRegex(output, r"\d+\.\d+")
+        self.assertEqual(
+            subprocess.check_output(["jq", "-cn", '{"native":true}'], text=True).strip(),
+            '{"native":true}',
+        )
+
+    @unittest.skipUnless(
+        os.environ.get("VERIFIER_DEVELOPMENT_CONTAINER") == "1", "devcontainer only"
+    )
+    def test_nested_locked_sync_cannot_replace_verifier_dependencies(self):
+        self.assertEqual(os.environ["UV_PROJECT_ENVIRONMENT"], ".venv")
+        reporter = distribution("livingproof-capability-report")
+        schema = reporter.locate_file("livingproof_capability_report/bundle.schema.json")
+        before = (reporter.version, version("ruff"), schema.read_bytes())
+        with tempfile.TemporaryDirectory() as directory:
+            nested = Path(directory)
+            (nested / "pyproject.toml").write_text(
+                '[project]\nname = "devcontainer-nested-probe"\nversion = "0.0.0"\n'
+                'requires-python = ">=3.12,<3.13"\ndependencies = []\n'
+            )
+            subprocess.run(["uv", "lock", "--offline", "--directory", directory], check=True)
+            subprocess.run(
+                ["uv", "sync", "--locked", "--offline", "--directory", directory], check=True
+            )
+            self.assertTrue((nested / ".venv/bin/python").is_file())
+        self.assertEqual(
+            (
+                version("livingproof-capability-report"),
+                version("ruff"),
+                schema.read_bytes(),
+            ),
+            before,
+        )
 
     def test_release_waits_for_devcontainer(self):
         workflow = (ROOT / ".github/workflows/verify.yml").read_text()
