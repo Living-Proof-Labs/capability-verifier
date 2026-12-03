@@ -120,8 +120,8 @@ def test_executor_install_uses_same_bounded_retry_without_changing_pins():
         "VIRTUAL_ENV=/opt/lpl python3 uv_release_retry.py pip install --no-cache -q" in dockerfile
     )
     assert (
-        '"livingproof @ git+https://github.com/Living-Proof-Labs/livingproof@${LIVINGPROOF_REF}" .'
+        '--default-index https://pypi.org/simple "livingproof==${LIVINGPROOF_REF#v}" .'
         in dockerfile
     )
-    assert "ARG LIVINGPROOF_REF=v1.4.9" in dockerfile
+    assert "ARG LIVINGPROOF_REF=v2.2.23" in dockerfile
     assert "rm -rf /tmp/cv" in dockerfile

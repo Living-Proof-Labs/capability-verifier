@@ -23,7 +23,7 @@ ENTRYPOINT ["task", "-t", "Taskfile.runtime.yml"]
 CMD ["verify"]
 
 # Shared development tooling only; the runtime/docs/hallway targets stay independent.
-FROM ghcr.io/living-proof-labs/livingproof:2.2.22-development@sha256:7986addd2f0caf3bdeafd6ad89ee475045027644a2f4e8cb9cf9b87707074b47 AS development
+FROM ghcr.io/living-proof-labs/livingproof:2.2.24-development@sha256:26d4530dc3c1e27781ad16c22fa73d17b62777a61ef79de9b8ffbaf9f011fb5a AS development
 USER root
 # jq is required by Verifier's pinned-input shell tests, not the shared base.
 RUN --mount=type=secret,id=ca,required=false set -eu; \
@@ -68,7 +68,7 @@ RUN set -eu; \
     apt-get -o APT::Update::Error-Mode=any update; \
     apt-get install -y --no-install-recommends ca-certificates git jq libosmesa6; \
     rm -rf /var/lib/apt/lists/*
-ARG LIVINGPROOF_REF=v1.4.9
+ARG LIVINGPROOF_REF=v2.2.23
 ARG ROBOT_REPOSITORY=Living-Proof-Labs/livingproof-unitree-g1
 ARG ROBOT_COMMIT=7cb7b576239c7db6f71db3b239d48912eda243db
 ARG VERIFIER_COMMIT=be50e20ffed0beb18a6c6435e11333912ec48be3
@@ -81,15 +81,14 @@ ARG VERIFICATION_LOCK_URL=https://raw.githubusercontent.com/Living-Proof-Labs/li
 ENV UV_PYTHON_DOWNLOADS=never UV_CACHE_DIR=/opt/uv-cache UV_LINK_MODE=copy \
     MUJOCO_GL=osmesa PYOPENGL_PLATFORM=osmesa \
     PATH=/opt/lpl/bin:$PATH
-# Installed from /tmp/cv so uv pip reads its [tool.uv] override-dependencies (one
-# livingproof-scenario-parameters URL for sim v3.2.5 and evaluator-scenario v1.5.3).
+# Install the checkout with a public Living Proof host that shares its Common version.
 COPY pyproject.toml uv.lock /tmp/cv/
 COPY src /tmp/cv/src
 COPY tools/uv_release_retry.py /tmp/cv/uv_release_retry.py
 RUN set -eu; \
     uv venv -q /opt/lpl; \
     (cd /tmp/cv && VIRTUAL_ENV=/opt/lpl python3 uv_release_retry.py pip install --no-cache -q \
-      "livingproof @ git+https://github.com/Living-Proof-Labs/livingproof@${LIVINGPROOF_REF}" .); \
+      --default-index https://pypi.org/simple "livingproof==${LIVINGPROOF_REF#v}" .); \
     rm -rf /tmp/cv; \
     python3 -c 'import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1], timeout=60).read())' \
       "$VERIFICATION_LOCK_URL" > /tmp/lock.json; \
