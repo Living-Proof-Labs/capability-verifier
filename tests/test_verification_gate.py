@@ -28,6 +28,8 @@ GATE_NEEDS = [
 OUTSIDE_GATE = [
     "release",
     "release-reports",
+    "package-release",
+    "queue-pypi",
     "hallway-image-tag",
     "hallway-image-build",
     "hallway-image-merge",

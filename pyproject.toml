@@ -2,6 +2,7 @@
 name = "livingproof-verifier"
 version = "0.0.0"
 description = "Fixture reference verifier; not robot safety certification"
+readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = "Apache-2.0"
 dependencies = [

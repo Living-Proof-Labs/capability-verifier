@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Publish verified Verifier distributions to PyPI
+run-name: PyPI ${{ inputs.release_tag }} @ ${{ inputs.source_sha }} (${{ inputs.release_run_id }}:${{ inputs.release_run_attempt }})
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing immutable Verifier release tag
+        type: string
+        required: true
+      source_sha:
+        description: Exact protected-main source of that release
+        type: string
+        required: true
+      release_run_id:
+        description: Exact normal Verify producer and dispatch run
+        type: string
+        required: true
+      release_run_attempt:
+        description: Exact attempt of the protected Verify run that published this release
+        type: string
+        required: true
+permissions: {}
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'Living-Proof-Labs/capability-verifier' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.retain.outputs.artifact-id }}
+      checksums: ${{ steps.stage.outputs.checksums }}
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      RELEASE_RUN_ID: ${{ inputs.release_run_id }}
+      RELEASE_RUN_ATTEMPT: ${{ inputs.release_run_attempt }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Authenticate protected package publication and retrieve original distributions
+        id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/prepare_pypi.py --scratch "$RUNNER_TEMP/verifier-github-release" --output pypi-dist
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          python-version: '3.12'
+          version: '0.13.10'
+      - name: Check exact staged distribution metadata
+        uses: Living-Proof-Labs/collaboration-guidelines/.github/actions/check-pypi-metadata@61a505a45bce05f8b2ff05416040f26d46b27d00 # v9.16.0
+      - name: Independently verify and clean-install each original distribution
+        shell: bash
+        run: bash .github/scripts/check_release_dist.sh "$GITHUB_WORKSPACE/pypi-dist" "${RELEASE_TAG#v}"
+      - id: retain
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verifier-pypi-originals-${{ github.run_attempt }}
+          path: pypi-dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: prepare
+    if: >-
+      github.repository == 'Living-Proof-Labs/capability-verifier' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/livingproof-verifier/
+    permissions:
+      id-token: write
+    concurrency:
+      group: verifier-pypi-${{ inputs.source_sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact-id }}
+          path: pypi-dist/
+          merge-multiple: true
+      - name: Recheck the original bytes after transfer
+        uses: Living-Proof-Labs/collaboration-guidelines/.github/actions/verify-pypi@61a505a45bce05f8b2ff05416040f26d46b27d00 # v9.16.0
+        with:
+          checksums: ${{ needs.prepare.outputs.checksums }}
+      - name: Publish the same distributions with Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: pypi-dist/

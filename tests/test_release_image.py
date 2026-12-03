@@ -20,7 +20,10 @@ def test_release_job_uses_verified_image_not_removed_archive_families():
     assert "needs.hallway-image-verify.result == 'success'" in job["if"]
     assert "needs.report.result == 'success'" in job["if"]
     text = str(job)
-    assert "download-artifact" not in text
+    assert (
+        job["steps"][1]["with"]["artifact-ids"]
+        == "${{ needs.package-release.outputs.artifact-id }}"
+    )
     assert "release-runs" not in text
     assert "reports/report" not in text
     assert 'test "$RELEASE_COMMIT" = "$GITHUB_SHA"' in text
@@ -28,9 +31,11 @@ def test_release_job_uses_verified_image_not_removed_archive_families():
     publisher = job["steps"][-1]
     assert publisher["uses"].endswith("publish-draft-release@v9.12.0")
     assert publisher["with"]["asset-policy"] == "strict"
-    assert publisher["with"]["assets"].split() == [
+    assert publisher["with"]["assets"].splitlines() == [
         "release-image/release-image.json",
         "release-image/image-index.json",
+        "release-image/livingproof_verifier-${{ needs.release.outputs.version }}-py3-none-any.whl",
+        "release-image/livingproof_verifier-${{ needs.release.outputs.version }}.tar.gz",
         "release-image/SHA256SUMS",
     ]
 
