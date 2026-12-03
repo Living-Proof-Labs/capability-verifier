@@ -11,7 +11,6 @@ import subprocess
 import time
 from pathlib import Path
 
-
 REPO = "Living-Proof-Labs/capability-verifier"
 SOURCE_WORKFLOW = ".github/workflows/verify.yml"
 RECEIVER = ".github/workflows/publish-pypi.yml"
