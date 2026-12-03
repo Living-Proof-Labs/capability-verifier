@@ -57,7 +57,7 @@ def test_pyproject_lock_and_installed_reporter_are_v4_0_11():
     assert wheels[0]["url"] == WHEEL
     assert wheels[0]["hash"] == f"sha256:{WHEEL_SHA256}"
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
-    root = next(item for item in lock["package"] if item["name"] == "capability-verifier")
+    root = next(item for item in lock["package"] if item["name"] == "livingproof-verifier")
     declared = [
         item for item in root["metadata"]["requires-dev"]["dev"] if item.get("name") == REPORTER
     ]
