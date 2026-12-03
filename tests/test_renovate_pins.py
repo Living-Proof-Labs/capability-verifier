@@ -181,7 +181,7 @@ def test_runtime_dependencies_are_not_disabled():
     assert declared[0]["specifier"] == f"=={version}"
 
     dev = project["dependency-groups"]["dev"]
-    assert any(isinstance(item, str) and item.startswith(f"{RUNTIME_REPORTER} @ ") for item in dev)
+    assert exact_pins(dev)[RUNTIME_REPORTER] == resolved[RUNTIME_REPORTER]
     disabled = set()
     for rule in disabled_rules():
         disabled.update(names(rule))
