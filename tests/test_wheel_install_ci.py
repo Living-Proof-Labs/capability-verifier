@@ -72,7 +72,7 @@ def test_the_built_wheel_includes_package_data_json(tmp_path):
         cwd=work,
         check=True,
     )
-    wheels = list(out.glob("capability_verifier-*.whl"))
+    wheels = list(out.glob("livingproof_verifier-*.whl"))
     assert len(wheels) == 1, wheels
     with zipfile.ZipFile(wheels[0]) as archive:
         names = set(archive.namelist())
@@ -97,7 +97,7 @@ def test_every_non_python_file_under_src_ships_in_the_wheel(tmp_path):
     )
     out = tmp_path / "dist"
     subprocess.run(["uv", "build", "--wheel", "--out-dir", str(out)], cwd=work, check=True)
-    (wheel,) = out.glob("capability_verifier-*.whl")
+    (wheel,) = out.glob("livingproof_verifier-*.whl")
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
     package = work / "src" / "capability_verifier"

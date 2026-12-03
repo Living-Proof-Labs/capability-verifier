@@ -170,7 +170,9 @@ def test_runtime_dependencies_are_not_disabled():
         if name in resolved:
             assert pin == resolved[name], name
 
-    root_package = next(item for item in lock["package"] if item["name"] == "capability-verifier")
+    root_package = next(
+        item for item in lock["package"] if item["name"] == project["project"]["name"]
+    )
     assert {"name": RUNTIME_PACKAGE} in root_package["dependencies"]
     declared = [
         item
