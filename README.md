@@ -9,6 +9,15 @@ See [migration and release boundaries](docs/declared-evaluators.md) before adopt
 Caller [lock and source bindings](docs/locks.md) remain integrity inputs.
 The published manual describes the currently released version, not this candidate.
 
+## Python distribution name
+
+This candidate stages `livingproof-verifier` as the distribution name ahead
+of the first PyPI release. Earlier checkout-built wheels used
+`capability-verifier`. Use a fresh environment when switching because both
+distributions install the same `capability_verifier` module. The existing
+Living Proof plugin command is `livingproof capability verify`.
+Git tags and source commits continue to identify Verifier releases.
+
 ## Evaluate current evidence
 
 Install a reviewed Verifier wheel and provide a current evidence manifest. Each

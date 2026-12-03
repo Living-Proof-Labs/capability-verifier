@@ -24,45 +24,6 @@ wheels = [
 ]
 
 [[package]]
-name = "capability-verifier"
-version = "0.0.0"
-source = { virtual = "." }
-dependencies = [
-    { name = "jsonschema" },
-    { name = "livingproof-sim-mujoco" },
-    { name = "pyyaml" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "livingproof-capability-report" },
-    { name = "livingproof-common" },
-    { name = "playwright" },
-    { name = "pytest" },
-    { name = "pytest-bdd" },
-    { name = "ruff" },
-    { name = "zensical" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "jsonschema", specifier = "==4.26.0" },
-    { name = "livingproof-sim-mujoco", git = "https://github.com/Living-Proof-Labs/livingproof-sim-mujoco.git?rev=v3.2.5" },
-    { name = "pyyaml", specifier = "==6.0.4" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "livingproof-capability-report", url = "https://github.com/Living-Proof-Labs/livingproof-capability-report/releases/download/v4.0.11/livingproof_capability_report-4.0.11-py3-none-any.whl" },
-    { name = "livingproof-common", url = "https://github.com/Living-Proof-Labs/livingproof-common/releases/download/v1.0.0/livingproof_common-1.0.0-py3-none-any.whl" },
-    { name = "playwright", specifier = "==1.64.1" },
-    { name = "pytest", specifier = "==9.0.3" },
-    { name = "pytest-bdd", specifier = "==8.1.0" },
-    { name = "ruff", specifier = "==0.17.6" },
-    { name = "zensical", specifier = "==0.0.73" },
-]
-
-[[package]]
 name = "click"
 version = "8.5.1"
 source = { registry = "https://pypi.org/simple" }
@@ -268,6 +229,45 @@ dependencies = [
     { name = "mujoco" },
     { name = "numpy" },
     { name = "onnxruntime" },
+]
+
+[[package]]
+name = "livingproof-verifier"
+version = "0.0.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "jsonschema" },
+    { name = "livingproof-sim-mujoco" },
+    { name = "pyyaml" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "livingproof-capability-report" },
+    { name = "livingproof-common" },
+    { name = "playwright" },
+    { name = "pytest" },
+    { name = "pytest-bdd" },
+    { name = "ruff" },
+    { name = "zensical" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "jsonschema", specifier = "==4.26.0" },
+    { name = "livingproof-sim-mujoco", git = "https://github.com/Living-Proof-Labs/livingproof-sim-mujoco.git?rev=v3.2.5" },
+    { name = "pyyaml", specifier = "==6.0.4" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "livingproof-capability-report", url = "https://github.com/Living-Proof-Labs/livingproof-capability-report/releases/download/v4.0.11/livingproof_capability_report-4.0.11-py3-none-any.whl" },
+    { name = "livingproof-common", url = "https://github.com/Living-Proof-Labs/livingproof-common/releases/download/v1.0.0/livingproof_common-1.0.0-py3-none-any.whl" },
+    { name = "playwright", specifier = "==1.64.1" },
+    { name = "pytest", specifier = "==9.0.3" },
+    { name = "pytest-bdd", specifier = "==8.1.0" },
+    { name = "ruff", specifier = "==0.17.6" },
+    { name = "zensical", specifier = "==0.0.73" },
 ]
 
 [[package]]

@@ -64,7 +64,7 @@ def build_wheel(dest: Path) -> Path:
         cwd=ROOT,
         check=True,
     )
-    wheels = list(dest.glob("capability_verifier-*.whl"))
+    wheels = list(dest.glob("livingproof_verifier-*.whl"))
     if len(wheels) != 1:
         raise SystemExit(f"expected one wheel in {dest}, got {wheels}")
     return wheels[0]
@@ -88,6 +88,7 @@ def check_install(python: Path, venv: Path) -> None:
 import importlib
 import os
 import pkgutil
+from importlib.metadata import distribution
 import sys
 from pathlib import Path
 
@@ -107,6 +108,9 @@ for entry in sys.path:
 
 import capability_verifier
 
+dist = distribution("livingproof-verifier")
+(verify,) = dist.entry_points.select(group="livingproof.capability.commands", name="verify")
+assert verify.value == "capability_verifier.plugin:verify"
 installed = Path(capability_verifier.__file__).resolve()
 if venv.resolve() not in installed.parents:
     raise SystemExit(f"capability_verifier loaded from {{installed}}, not {{venv}}")
