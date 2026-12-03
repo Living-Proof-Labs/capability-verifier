@@ -1,10 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The locked livingproof-capability-report is v4.0.11 and renders advisory facts.
-
-This is the last step of livingproof-capability-report#140: the verifier lock
-picks up the reporter that shows descriptor.facts on a non-integrity card. v4.0.11
-is the first release with capability-report PR 259 and PR 262.
-"""
+"""The exact public Reporter pin still renders retained advisory facts."""
 
 from __future__ import annotations
 
@@ -20,24 +15,18 @@ from livingproof_capability_report.core import load_bundle, render
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = Path(__file__).parent / "fixtures" / "g1-playground-bundle"
 REPORTER = "livingproof-capability-report"
-TAG = "v4.0.11"
-VERSION = "4.0.11"
-WHEEL = (
-    "https://github.com/Living-Proof-Labs/livingproof-capability-report/releases/"
-    f"download/{TAG}/livingproof_capability_report-{VERSION}-py3-none-any.whl"
-)
-WHEEL_SHA256 = "83f615419e5c73d775aaf230a4ee7e187ec0ebfa2961186ad8134e1be555ddc8"
+VERSION = "5.0.12"
+WHEEL_NAME = f"livingproof_capability_report-{VERSION}-py3-none-any.whl"
+WHEEL_SHA256 = "510c55c6f75b057489b7e91d57ae058fb64ffc8ee6be289b07f225d65506e9b4"
+PYPI = "https://pypi.org/simple"
 
 
-def _declared_url():
+def _declared_pin():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    found = [
-        item
-        for item in data["dependency-groups"]["dev"]
-        if isinstance(item, str) and item.startswith(f"{REPORTER} @ ")
+    (declaration,) = [
+        item for item in data["dependency-groups"]["dev"] if item.startswith(f"{REPORTER}==")
     ]
-    assert len(found) == 1, found
-    return found[0].split(" @ ", 1)[1]
+    return declaration
 
 
 def _locked_package():
@@ -47,21 +36,22 @@ def _locked_package():
     return packages[0]
 
 
-def test_pyproject_lock_and_installed_reporter_are_v4_0_11():
-    assert _declared_url() == WHEEL
+def test_pyproject_lock_and_installed_reporter_use_the_exact_public_wheel():
+    assert _declared_pin() == f"{REPORTER}=={VERSION}"
     package = _locked_package()
     assert package["version"] == VERSION
-    assert package["source"]["url"] == WHEEL
+    assert package["source"] == {"registry": PYPI}
     wheels = package["wheels"]
     assert len(wheels) == 1
-    assert wheels[0]["url"] == WHEEL
+    assert wheels[0]["url"].startswith("https://files.pythonhosted.org/")
+    assert wheels[0]["url"].endswith(f"/{WHEEL_NAME}")
     assert wheels[0]["hash"] == f"sha256:{WHEEL_SHA256}"
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     root = next(item for item in lock["package"] if item["name"] == "capability-verifier")
     declared = [
         item for item in root["metadata"]["requires-dev"]["dev"] if item.get("name") == REPORTER
     ]
-    assert declared == [{"name": REPORTER, "url": WHEEL}]
+    assert declared == [{"name": REPORTER, "specifier": f"=={VERSION}"}]
     assert importlib.metadata.version(REPORTER) == VERSION
 
 

@@ -5,7 +5,7 @@ description = "Fixture reference verifier; not robot safety certification"
 requires-python = ">=3.12,<3.13"
 license = "Apache-2.0"
 dependencies = [
-    "livingproof-sim-mujoco @ git+https://github.com/Living-Proof-Labs/livingproof-sim-mujoco.git@v3.2.5",
+    "livingproof-sim-mujoco==3.10.2",
     "pyyaml==6.0.4",
     "jsonschema==4.26.0",
 ]
@@ -21,14 +21,8 @@ dev = [
     "pytest-bdd==8.1.0",
     "ruff==0.17.6",
     "zensical==0.0.73",
-    "livingproof-capability-report @ https://github.com/Living-Proof-Labs/livingproof-capability-report/releases/download/v4.0.11/livingproof_capability_report-4.0.11-py3-none-any.whl",
-    "livingproof-common @ https://github.com/Living-Proof-Labs/livingproof-common/releases/download/v1.0.0/livingproof_common-1.0.0-py3-none-any.whl",
-]
-
-[tool.uv]
-# The reporter wheel pins jsonschema==4.25.1; keep this project's runtime pin.
-override-dependencies = [
-    "jsonschema==4.26.0",
+    "livingproof-capability-report==5.0.12",
+    "livingproof-common==1.0.56",
 ]
 
 [tool.pytest.ini_options]
