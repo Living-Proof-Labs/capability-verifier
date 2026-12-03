@@ -22,10 +22,31 @@ RUN --mount=type=secret,id=ca,required=false \
 ENTRYPOINT ["task", "-t", "Taskfile.runtime.yml"]
 CMD ["verify"]
 
-# Development container: match the host workspace owner rather than relaxing Git trust.
-FROM runtime AS development
-RUN useradd --create-home --uid 1000 developer
-USER developer
+# Shared development tooling only; the runtime/docs/hallway targets stay independent.
+FROM ghcr.io/living-proof-labs/livingproof:2.2.19-development@sha256:7bc51afc4182eae4cba43428958e732f8ea3f59a0490642d5210986f21cbb5e4 AS development
+USER root
+# jq is required by Verifier's pinned-input shell tests, not the shared base.
+RUN --mount=type=secret,id=ca,required=false set -eu; \
+    ca_dir=; \
+    set --; \
+    if [ -s /run/secrets/ca ]; then \
+      ca_dir="$(mktemp -d)"; \
+      chmod 755 "$ca_dir"; \
+      export DEV_EXTRA_CA=/run/secrets/ca DEV_COMBINED_CA_BUNDLE="$ca_dir/bundle.crt"; \
+      . /usr/local/bin/dev-ca-env.sh; \
+      test "${SSL_CERT_FILE:-}" = "$DEV_COMBINED_CA_BUNDLE"; \
+      chmod 644 "$SSL_CERT_FILE"; \
+      set -- -o "Acquire::https::CAInfo=$SSL_CERT_FILE"; \
+    fi; \
+    apt-get "$@" -o APT::Update::Error-Mode=any update; \
+    apt-get "$@" install -y --no-install-recommends jq; \
+    if [ -n "$ca_dir" ]; then rm -r "$ca_dir"; fi; \
+    rm -rf /var/lib/apt/lists/*
+# A nested uv --directory must select the nested checkout's own environment.
+ENV UV_PROJECT_ENVIRONMENT=.venv UV_PYTHON_DOWNLOADS=never
+ENV PATH="/workspace/verifier/.venv/bin:${PATH}"
+WORKDIR /workspace/verifier
+USER vscode
 
 # Browser tooling is isolated from the existing fixture runtime.
 FROM runtime AS documentation
