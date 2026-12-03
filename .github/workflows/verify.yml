@@ -334,8 +334,8 @@ jobs:
           assets: |
             release-image/release-image.json
             release-image/image-index.json
-            release-image/livingproof_verifier-${{ needs.release.outputs.version }}-py3-none-any.whl
-            release-image/livingproof_verifier-${{ needs.release.outputs.version }}.tar.gz
+            release-image/livingproof_verifier-${{needs.release.outputs.version}}-py3-none-any.whl
+            release-image/livingproof_verifier-${{needs.release.outputs.version}}.tar.gz
             release-image/SHA256SUMS
 
   queue-pypi:

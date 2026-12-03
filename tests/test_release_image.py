@@ -31,11 +31,11 @@ def test_release_job_uses_verified_image_not_removed_archive_families():
     publisher = job["steps"][-1]
     assert publisher["uses"].endswith("publish-draft-release@v9.12.0")
     assert publisher["with"]["asset-policy"] == "strict"
-    assert publisher["with"]["assets"].splitlines() == [
+    assert publisher["with"]["assets"].split() == [
         "release-image/release-image.json",
         "release-image/image-index.json",
-        "release-image/livingproof_verifier-${{ needs.release.outputs.version }}-py3-none-any.whl",
-        "release-image/livingproof_verifier-${{ needs.release.outputs.version }}.tar.gz",
+        "release-image/livingproof_verifier-${{needs.release.outputs.version}}-py3-none-any.whl",
+        "release-image/livingproof_verifier-${{needs.release.outputs.version}}.tar.gz",
         "release-image/SHA256SUMS",
     ]
 
