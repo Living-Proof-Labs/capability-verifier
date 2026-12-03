@@ -3,13 +3,13 @@
 
 from __future__ import annotations
 
-from email.parser import BytesParser
 import hashlib
 import io
 import json
 import re
 import tomllib
 import urllib.request
+from email.parser import BytesParser
 from zipfile import BadZipFile, ZipFile
 
 DIST = "livingproof-sim-mujoco"
