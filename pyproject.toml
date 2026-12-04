@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = "Apache-2.0"
 dependencies = [
-    "livingproof-sim-mujoco==3.10.2",
+    "livingproof-sim-mujoco==3.10.8",
     "pyyaml==6.0.4",
     "jsonschema==4.26.0",
 ]
@@ -23,7 +23,7 @@ dev = [
     "ruff==0.17.6",
     "zensical==0.0.73",
     "livingproof-capability-report==5.0.12",
-    "livingproof-common==1.0.56",
+    "livingproof-common==1.0.66",
 ]
 
 [tool.pytest.ini_options]
