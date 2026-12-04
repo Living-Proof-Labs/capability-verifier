@@ -24,7 +24,7 @@ dev = [
     "pytest-bdd==8.1.0",
     "ruff==0.17.6",
     "zensical==0.0.73",
-    "livingproof-capability-report==5.0.12",
+    "livingproof-capability-report==5.0.31",
     "livingproof-common==1.0.66",
 ]
 
