@@ -49,6 +49,28 @@ def successful(item):
     return item.get("status") == "completed" and item.get("conclusion") == "success"
 
 
+def publication_step(job, request, pause):
+    """Read only the selected successful job while GitHub reports an empty step list."""
+    identity = ("id", "run_id", "run_attempt", "head_sha", "name", "status", "conclusion")
+    job_id = job.get("id")
+    require(type(job_id) is int and job_id > 0, "Invalid release-reports job ID")
+    detail = job
+    for read in range(21):
+        require(
+            isinstance(detail, dict) and all(detail.get(key) == job[key] for key in identity),
+            "Publication job identity or result changed",
+        )
+        steps = detail.get("steps")
+        require(isinstance(steps, list), "Invalid release-reports steps")
+        if steps:
+            require(all(isinstance(step, dict) for step in steps), "Malformed release-reports step")
+            return one(steps, PUBLISH_STEP)
+        if read < 20:
+            pause(15)
+            detail = request(f"actions/jobs/{job_id}")
+    raise ValueError("GitHub returned no steps for the exact successful release-reports job")
+
+
 def authenticate(
     tag, source, producer, attempt, repository_id, request=api, command=git, pause=time.sleep
 ):
@@ -115,7 +137,7 @@ def authenticate(
             and job.get("head_sha") == source,
             f"Missing exact Verifier release evidence for {name}",
         )
-    publication = one(one(jobs, "release-reports")["steps"], PUBLISH_STEP)
+    publication = publication_step(one(jobs, "release-reports"), request, pause)
     require(successful(publication), "Anonymous verification did not succeed with the publisher")
     release = request(f"releases/tags/{tag}")
     timepoints = [

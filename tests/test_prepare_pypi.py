@@ -41,13 +41,14 @@ def release_fixture():
     jobs = [
         {
             **success,
+            "id": index,
             "name": name,
             "head_sha": SHA,
             "run_id": 123,
             "run_attempt": 2,
             "steps": [step] if name == "release-reports" else [],
         }
-        for name in ("package-release", "release-reports", "queue-pypi")
+        for index, name in enumerate(("package-release", "release-reports", "queue-pypi"), 1)
     ]
     release = {
         "tag_name": TAG,
@@ -234,3 +235,54 @@ def test_stage_exact_original_release_bytes_and_refuse_a_replaced_asset(tmp_path
     with pytest.raises(ValueError, match="digest differs"):
         pypi.stage(TAG, release, tmp_path / "another-download", refused, download)
     assert not refused.exists()
+
+
+def test_empty_step_list_is_reread_only_for_the_selected_job():
+    job = release_fixture()[f"{ATTEMPT_PATH}/jobs?per_page=100"]["jobs"][1]
+    calls = []
+    pauses = []
+
+    def request(path):
+        calls.append(path)
+        return job
+
+    assert pypi.publication_step({**job, "steps": []}, request, pauses.append) == job["steps"][0]
+    assert calls == ["actions/jobs/2"] and pauses == [15]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"run_id": 124},
+        {"run_attempt": 1},
+        {"head_sha": "b" * 40},
+        {"name": "queue-pypi"},
+        {"id": 99},
+        {"conclusion": "failure"},
+        {"steps": None},
+        {"steps": [None]},
+        {"steps": [{"name": "wrong"}]},
+        {"steps": [{"name": pypi.PUBLISH_STEP}] * 2},
+    ],
+)
+def test_reread_refuses_changed_job_or_malformed_or_ambiguous_steps(change):
+    job = release_fixture()[f"{ATTEMPT_PATH}/jobs?per_page=100"]["jobs"][1]
+    waits = []
+    with pytest.raises(ValueError):
+        pypi.publication_step({**job, "steps": []}, lambda _: {**job, **change}, waits.append)
+    assert waits == [15]
+
+
+def test_permanent_empty_or_inaccessible_job_cannot_authorize_release():
+    job = release_fixture()[f"{ATTEMPT_PATH}/jobs?per_page=100"]["jobs"][1]
+    empty = {**job, "steps": []}
+    waits = []
+    with pytest.raises(ValueError, match="no steps"):
+        pypi.publication_step(empty, lambda _: empty, waits.append)
+    assert waits == [15] * 20
+
+    def denied(_):
+        raise PermissionError("job inaccessible")
+
+    with pytest.raises(PermissionError):
+        pypi.publication_step(empty, denied, lambda _: None)
