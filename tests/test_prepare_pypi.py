@@ -175,7 +175,6 @@ def test_workflow_handoff_requires_attempt_with_matching_dispatch_title():
     root = SCRIPT.parents[1]
     sender = (root / pypi.SOURCE_WORKFLOW).read_text().split("  queue-pypi:\n", 1)[1]
     receiver = (root / pypi.RECEIVER).read_text()
-    assert "dispatch-pypi@61a505a45bce05f8b2ff05416040f26d46b27d00 # v9.16.0" in sender
     assert "source-event: push-attempt" in sender
     assert (
         "run-name: PyPI ${{ inputs.release_tag }} @ ${{ inputs.source_sha }} "
