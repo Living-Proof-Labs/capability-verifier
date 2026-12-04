@@ -100,3 +100,8 @@ def test_ci_runs_functional_tests_on_the_floor_and_on_3_13():
     assert "pytest tests/test_declared_pipeline.py" in step_text
     assert "check_wheel_install.py" in step_text
     assert "python-version" in str(job)
+    from packaging.version import Version
+
+    declared = _specifier(_pyproject_requires_python())
+    for version in expected:
+        assert Version(f"{version}.0") in declared
