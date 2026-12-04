@@ -49,6 +49,50 @@ def successful(item):
     return item.get("status") == "completed" and item.get("conclusion") == "success"
 
 
+def publication_step(job, request, pause):
+    """Poll the exact successful job while its step records are still being indexed."""
+    identity = ("id", "run_id", "run_attempt", "head_sha", "name", "status", "conclusion")
+    job_id = job.get("id")
+    require(type(job_id) is int and job_id > 0, "Invalid release-reports job ID")
+    detail = job
+    for read in range(31):
+        require(
+            isinstance(detail, dict) and all(detail.get(key) == job[key] for key in identity),
+            "Publication job identity or result changed",
+        )
+        steps = detail.get("steps")
+        require(isinstance(steps, list), "Invalid release-reports steps")
+        if steps:
+            require(all(isinstance(step, dict) for step in steps), "Malformed release-reports step")
+            step = one(steps, PUBLISH_STEP)
+            if step.get("status") == "completed":
+                require(
+                    successful(step), "Anonymous verification did not succeed with the publisher"
+                )
+                return step
+            require(
+                step.get("status") in ("pending", "in_progress")
+                and "conclusion" in step
+                and step["conclusion"] is None
+                and "completed_at" in step
+                and step["completed_at"] is None
+                and "started_at" in step
+                and (
+                    (step["status"] == "pending" and step["started_at"] is None)
+                    or (
+                        step["status"] == "in_progress"
+                        and isinstance(step["started_at"], str)
+                        and STAMP.fullmatch(step["started_at"])
+                    )
+                ),
+                "Invalid nonterminal publisher step evidence",
+            )
+        if read < 30:
+            pause(60)
+            detail = request(f"actions/jobs/{job_id}")
+    raise ValueError("Timed out waiting for terminal publisher step evidence")
+
+
 def authenticate(
     tag, source, producer, attempt, repository_id, request=api, command=git, pause=time.sleep
 ):
@@ -115,8 +159,7 @@ def authenticate(
             and job.get("head_sha") == source,
             f"Missing exact Verifier release evidence for {name}",
         )
-    publication = one(one(jobs, "release-reports")["steps"], PUBLISH_STEP)
-    require(successful(publication), "Anonymous verification did not succeed with the publisher")
+    publication = publication_step(one(jobs, "release-reports"), request, pause)
     release = request(f"releases/tags/{tag}")
     timepoints = [
         publication.get("started_at") or "",
