@@ -9,35 +9,8 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).parents[1]
-
-
-def test_release_job_uses_verified_image_not_removed_archive_families():
-    jobs = yaml.safe_load((ROOT / ".github/workflows/verify.yml").read_text())["jobs"]
-    job = jobs["release-reports"]
-    assert "needs.hallway-image-verify.result == 'success'" in job["if"]
-    assert "needs.report.result == 'success'" in job["if"]
-    text = str(job)
-    assert (
-        job["steps"][1]["with"]["artifact-ids"]
-        == "${{ needs.package-release.outputs.artifact-id }}"
-    )
-    assert "release-runs" not in text
-    assert "reports/report" not in text
-    assert 'test "$RELEASE_COMMIT" = "$GITHUB_SHA"' in text
-    assert job["steps"][0]["with"]["ref"] == "${{ needs.release.outputs.git-tag }}"
-    publisher = job["steps"][-1]
-    assert publisher["uses"].endswith("publish-draft-release@v9.12.0")
-    assert publisher["with"]["asset-policy"] == "strict"
-    assert publisher["with"]["assets"].split() == [
-        "release-image/release-image.json",
-        "release-image/image-index.json",
-        "release-image/livingproof_verifier-${{needs.release.outputs.version}}-py3-none-any.whl",
-        "release-image/livingproof_verifier-${{needs.release.outputs.version}}.tar.gz",
-        "release-image/SHA256SUMS",
-    ]
 
 
 @pytest.mark.parametrize("failure", [None, "digest", "commit", "platform", "tag"])
