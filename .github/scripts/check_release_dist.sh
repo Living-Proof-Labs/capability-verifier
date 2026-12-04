@@ -12,7 +12,9 @@ unset PYTHONPATH
 for suffix in py3-none-any.whl tar.gz; do
   filename="livingproof_verifier-$version"
   if [[ "$suffix" == tar.gz ]]; then filename+=".$suffix"; else filename+="-$suffix"; fi
-  uv --no-config venv -q --python 3.12 "$suffix"
+  # Use the job interpreter so CI can prove 3.12 and 3.13 both install (#393).
+  host_python=$(command -v python3)
+  uv --no-config venv -q --python "$host_python" "$suffix"
   python="$tmp/$suffix/bin/python"
   uv --no-config pip install --python "$python" --default-index https://pypi.org/simple "$dist/$filename"
   uv --no-config pip check --python "$python"

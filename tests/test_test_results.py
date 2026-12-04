@@ -48,6 +48,7 @@ JOB_PERMISSIONS = {
     "scenario-e2e": {"contents": "read"},
     "scenario-e2e-check": {"contents": "read"},
     "wheel-install": None,
+    "functional-python": None,
     "documentation": None,
     "verifier-image-record": None,
     "verification-gate": {},
