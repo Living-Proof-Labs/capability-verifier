@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = "Apache-2.0"
 dependencies = [
+    "livingproof-evaluator==1.16.8",
     "livingproof-sim-mujoco==3.10.8",
     "pyyaml==6.0.4",
     "jsonschema==4.26.0",
@@ -16,7 +17,8 @@ verify = "capability_verifier.plugin:verify"
 
 [dependency-groups]
 dev = [
-    # Reporter is test interoperability only; no evaluator is a runtime dependency.
+    # Reporter is test interoperability only; no evaluator implementation is a runtime dependency.
+    # (The runtime livingproof-evaluator dependency carries only the contract schemas.)
     "playwright==1.64.1",
     "pytest==9.0.3",
     "pytest-bdd==8.1.0",

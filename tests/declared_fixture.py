@@ -50,25 +50,13 @@ def resources(repo, commit, mode="PASS", dependency_error=False):
         "result": "livingproof-evaluator-result/1.1.0",
     }
 
-    def fetch(url):
-        from capability_verifier.evaluators import NotFound
-
-        if "/schema/" not in url:
-            raise NotFound(url)
-        path = ROOT / "tests/fixtures/evaluator-schemas" / url.split("/schema/", 1)[1]
-        if not path.is_file():
-            raise NotFound(url)
-        return path.read_bytes()
-
     def resolve(repository, tag):
-        if repository == "Living-Proof-Labs/livingproof-evaluator":
-            return "109f25cbe83ad0f01f6f773737c10e7fb5092dec"
         assert repository == "fixture/grader"
         return commit
 
     def process(command, **kwargs):
         if command[:2] == ["git", "ls-remote"]:
-            assert command[-1] in {"refs/heads/v1.0.0", "refs/heads/v1.13.0"}
+            assert command[-1] == "refs/heads/v1.0.0"
             return subprocess.CompletedProcess(command, 0, "", "")
         if command[:3] == ["uv", "pip", "install"]:
             assert command[-1] == f"git+https://github.com/fixture/grader@{commit}"
@@ -78,7 +66,6 @@ def resources(repo, commit, mode="PASS", dependency_error=False):
         return subprocess.run(command, check=False, **kwargs)
 
     return {
-        "fetch": fetch,
         "resolve": resolve,
         "run": process,
         "injected": {LINE: json.dumps(descriptor).encode()},

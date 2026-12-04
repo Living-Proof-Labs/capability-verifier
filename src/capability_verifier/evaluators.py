@@ -32,12 +32,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import jsonschema
-from referencing import Registry, Resource
-from referencing.exceptions import Unretrievable
-from referencing.jsonschema import DRAFT202012
+from referencing import Registry
 
-from capability_verifier import collect
-from capability_verifier.evaluator_contract import CONTRACT
+from capability_verifier import collect, evaluator_schemas
 from capability_verifier.repin import resolve as resolve_tag
 
 LINE = re.compile(
@@ -55,7 +52,6 @@ _TOKEN = re.compile(
 )
 _RESULT_FORMAT = re.compile(r"^livingproof-evaluator-result/1\.\d+\.\d+$")
 DEFAULT_TIMEOUT = 30 * 60
-RESULT_SCHEMA = "evaluator-result.schema.json"
 # Placement knows these kinds. A descriptor kind outside the map is refused.
 # The scenario placer is assigned after it is defined.
 PLACERS = {
@@ -63,8 +59,6 @@ PLACERS = {
     "advisory": collect._attach_advisory,
 }
 SUPPORTED_MAJORS = {1}
-# The contract tag must still peel to this commit. A moved tag is refused.
-_PINNED_CONTRACT = ("v1.13.0", "109f25cbe83ad0f01f6f773737c10e7fb5092dec")
 PHASES = ("trial", "media", "both")
 
 
@@ -258,59 +252,6 @@ def _format_major(value: str) -> int | None:
     return None
 
 
-def _contract() -> Declaration:
-    found = parse_lines(CONTRACT)
-    if len(found) != 1:
-        raise Refusal("the evaluator contract must be one declaration line")
-    return found[0]
-
-
-def _schema_relative(path: str) -> str:
-    prefix = "schema/"
-    if not path.startswith(prefix):
-        raise Refusal(f"{path} is not a schema path")
-    return path[len(prefix) :]
-
-
-def _registry(owner: str, repo: str, commit: str, fetch) -> Registry:
-    """Resolve schema ``$id`` values to the pinned raw files."""
-    prefix = f"https://github.com/{owner}/{repo}/schema/"
-    raw_root = f"https://raw.githubusercontent.com/{owner}/{repo}/{commit}/schema/"
-
-    def retrieve(uri: str):
-        if not uri.startswith(prefix):
-            raise Unretrievable(f"no schema for {uri}")
-        relative = uri[len(prefix) :]
-        if not relative or any(part in {".", ".."} for part in relative.split("/")):
-            raise Unretrievable(relative)
-        try:
-            payload = fetch(raw_root + relative)
-        except NotFound as exc:
-            raise Unretrievable(exc.url) from exc
-        try:
-            document = json.loads(payload)
-        except json.JSONDecodeError as exc:
-            raise Unretrievable(relative) from exc
-        return Resource.from_contents(document, default_specification=DRAFT202012)
-
-    return Registry(retrieve=retrieve)
-
-
-def _read_schema(owner: str, repo: str, commit: str, relative: str, fetch) -> dict:
-    url = f"https://raw.githubusercontent.com/{owner}/{repo}/{commit}/schema/{relative}"
-    try:
-        payload = fetch(url)
-    except NotFound as exc:
-        raise Refusal(f"schema {relative} was not found") from exc
-    try:
-        document = json.loads(payload)
-    except json.JSONDecodeError as exc:
-        raise Refusal(f"schema {relative} is not JSON") from exc
-    if not isinstance(document, dict):
-        raise Refusal(f"schema {relative} is not an object")
-    return document
-
-
 def validate_descriptor(document: dict, schema: dict, registry: Registry) -> None:
     """Refuse a descriptor the pinned schema rejects, or a kind with no placer."""
     try:
@@ -365,35 +306,34 @@ def prepare(
     run=None,
     injected: dict[str, bytes] | None = None,
 ) -> list[Prepared]:
-    """Parse, resolve, fetch, and validate. Nothing is installed."""
+    """Parse, resolve, fetch the descriptors, and validate. Nothing is installed.
+
+    The contract schemas come from the installed livingproof-evaluator package, not the network.
+    """
     fetch = fetch_bytes if fetch is None else fetch
     resolve = resolve_tag if resolve is None else resolve
     run = subprocess.run if run is None else run
     declarations = parse_lines(text)
     if not declarations:
         return []
-    pin = _contract()
-    commit = resolve_ref(pin, resolve=resolve, run=run)
-    pinned_tag, pinned_commit = _PINNED_CONTRACT
-    if pin.ref == pinned_tag and commit != pinned_commit:
-        raise Refusal(f"{pin.repository} tag {pin.ref} is {commit}, not {pinned_commit}")
-    registry = _registry(pin.owner, pin.repo, commit, fetch)
-    implementation = _read_schema(pin.owner, pin.repo, commit, _schema_relative(pin.path), fetch)
-    result_schema = _read_schema(pin.owner, pin.repo, commit, RESULT_SCHEMA, fetch)
+    try:
+        schemas = evaluator_schemas.load()
+    except evaluator_schemas.SchemaError as exc:
+        raise Refusal(str(exc)) from exc
     prepared = []
     for declaration in declarations:
         resolved = resolve_ref(declaration, resolve=resolve, run=run)
         raw = _descriptor_bytes(declaration, resolved, fetch, injected)
         document = load_object(raw)
-        validate_descriptor(document, implementation, registry)
+        validate_descriptor(document, schemas.implementation, schemas.registry)
         prepared.append(
             Prepared(
                 declaration=declaration,
                 commit=resolved,
                 digest=hashlib.sha256(raw).hexdigest(),
                 document=document,
-                registry=registry,
-                result_schema=result_schema,
+                registry=schemas.registry,
+                result_schema=schemas.result,
             )
         )
     _refuse_two_graders(prepared)

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
+import shutil
 import subprocess
 import urllib.request
 from pathlib import Path
@@ -17,7 +17,6 @@ from test_collect_integrity import _bundle, _robot_grades, stored_by_id
 from capability_verifier.collect import (
     collect,
 )
-from capability_verifier.evaluator_contract import CONTRACT
 from capability_verifier.evaluators import (
     NotFound,
     Record,
@@ -35,7 +34,6 @@ from capability_verifier.evaluators import (
 from capability_verifier.repin import resolve as resolve_tag
 
 ROOT = Path(__file__).parents[1]
-FIXTURES = ROOT / "tests" / "fixtures" / "evaluator-schemas"
 COMMIT = "a" * 40
 LINE = "acme/widgets@v1.2.3/widget.json"
 SHA_LINE = f"acme/widgets@{COMMIT}/widget.json"
@@ -56,7 +54,9 @@ def _integrity_state(bundle: dict) -> tuple:
 
 
 def _implementation():
-    return json.loads((FIXTURES / "implementation.schema.json").read_text())
+    from livingproof_evaluator_schema import SCHEMA_ROOT
+
+    return json.loads((SCHEMA_ROOT / "implementation.schema.json").read_text())
 
 
 def _declared_result():
@@ -131,18 +131,6 @@ def _result(fmt: str, evaluator_id: str = "example-integrity") -> dict:
     }
 
 
-def _schema_fetch(url: str, implementation: dict | None = None) -> bytes:
-    if "/schema/" not in url:
-        raise NotFound(url)
-    relative = url.split("/schema/", 1)[1]
-    if relative == "implementation.schema.json" and implementation is not None:
-        return json.dumps(implementation).encode()
-    path = FIXTURES / relative
-    if not path.is_file():
-        raise NotFound(url)
-    return path.read_bytes()
-
-
 def _no_branch(command, **kwargs):
     assert command[:2] == ["git", "ls-remote"]
     assert command[-1].startswith("refs/heads/")
@@ -150,8 +138,6 @@ def _no_branch(command, **kwargs):
 
 
 def _resolve(repository, tag):
-    if (repository, tag) == ("Living-Proof-Labs/livingproof-evaluator", "v1.13.0"):
-        return "109f25cbe83ad0f01f6f773737c10e7fb5092dec"
     return COMMIT
 
 
@@ -227,20 +213,13 @@ def test_a_tag_without_a_same_name_branch_resolves_and_a_commit_is_used_as_is():
     assert resolve_ref(parse_lines(SHA_LINE)[0], resolve=unused, run=unused) == COMMIT
 
 
-def test_the_contract_tag_resolves_to_the_released_commit():
-    pin = parse_lines(CONTRACT)[0]
-    assert pin.ref == "v1.13.0"
-    assert pin.repository == "Living-Proof-Labs/livingproof-evaluator"
-    assert resolve_tag(pin.repository, pin.ref) == "109f25cbe83ad0f01f6f773737c10e7fb5092dec"
-
-
 def test_the_loader_reads_the_format_from_the_schema():
     schema = _implementation()
     banned = [schema["properties"]["format"]["const"]]
     if "const" in schema["properties"]["result"]:
         banned.append(schema["properties"]["result"]["const"])
     root = ROOT / "src" / "capability_verifier"
-    for name in ("evaluators.py", "evaluator_contract.py"):
+    for name in ("evaluators.py", "evaluator_schemas.py"):
         text = (root / name).read_text(encoding="utf-8")
         for item in banned:
             assert item not in text, (name, item)
@@ -248,16 +227,15 @@ def test_the_loader_reads_the_format_from_the_schema():
 
 def test_the_loader_names_no_evaluator():
     root = ROOT / "src" / "capability_verifier"
-    for name in ("evaluators.py", "evaluator_contract.py"):
+    for name in ("evaluators.py", "evaluator_schemas.py"):
         text = (root / name).read_text(encoding="utf-8").lower()
         for forbidden in FORBIDDEN:
             assert forbidden.lower() not in text, (name, forbidden)
 
 
-def _prepare(body: bytes, implementation: dict | None = None, line: str = LINE):
+def _prepare(body: bytes, line: str = LINE):
     return prepare(
         line + "\n",
-        fetch=lambda url: _schema_fetch(url, implementation),
         resolve=_resolve,
         run=_no_branch,
         injected={line: body},
@@ -270,7 +248,6 @@ def test_an_invalid_descriptor_is_refused_before_install():
     with pytest.raises(Refusal, match="implementation schema"):
         prepare(
             LINE + "\n",
-            fetch=lambda url: _schema_fetch(url),
             resolve=_resolve,
             run=lambda *args, **kwargs: calls.append(args) or _no_branch(*args, **kwargs),
             injected={LINE: body},
@@ -278,9 +255,15 @@ def test_an_invalid_descriptor_is_refused_before_install():
     assert calls == [] or all(args[0][:2] == ["git", "ls-remote"] for args in calls)
 
 
-def test_an_unknown_kind_is_refused_before_install():
+def test_an_unknown_kind_is_refused_before_install(tmp_path, monkeypatch):
+    import livingproof_evaluator_schema as package
+
     schema = _implementation()
     schema["properties"]["kind"]["enum"] = ["integrity", "other"]
+    root = tmp_path / "schema"
+    shutil.copytree(package.SCHEMA_ROOT, root)
+    (root / "implementation.schema.json").write_text(json.dumps(schema), encoding="utf-8")
+    monkeypatch.setattr(package, "SCHEMA_ROOT", root)
     document = _descriptor(kind="other")
     calls = []
 
@@ -293,7 +276,6 @@ def test_an_unknown_kind_is_refused_before_install():
     with pytest.raises(Refusal, match="unknown kind"):
         prepare(
             LINE + "\n",
-            fetch=lambda url: _schema_fetch(url, schema),
             resolve=_resolve,
             run=run,
             injected={LINE: json.dumps(document).encode()},
@@ -346,7 +328,6 @@ def test_schema_guards_are_refused_before_install(document):
     with pytest.raises(Refusal, match="implementation schema"):
         prepare(
             LINE + "\n",
-            fetch=lambda url: _schema_fetch(url),
             resolve=_resolve,
             run=run,
             injected={LINE: json.dumps(document).encode()},
@@ -535,7 +516,6 @@ def test_a_refused_catalog_root_descriptor_exits_1_and_writes_nothing(tmp_path, 
             evidence=tmp_path / "manifest.json",
             out=tmp_path / "out",
             work=tmp_path / "work",
-            fetch=lambda url: _schema_fetch(url),
             resolve=_resolve,
             run=run,
             injected={LINE: json.dumps(document).encode()},
@@ -563,8 +543,6 @@ def test_a_duplicate_key_in_the_descriptor_is_refused_before_install():
 
 def test_a_missing_descriptor_is_refused():
     def fetch(url):
-        if "/schema/" in url:
-            return _schema_fetch(url)
         raise NotFound(url)
 
     with pytest.raises(Refusal, match="not found"):
@@ -591,18 +569,6 @@ def test_evaluator_run_descriptor_matches_the_release():
     url = f"https://raw.githubusercontent.com/{repository}/{commit}/livingproof-evaluator.json"
     with urllib.request.urlopen(url, timeout=60) as response:
         assert response.read() == EVALUATOR_RUN_COPY.read_bytes()
-
-
-def test_fixture_schemas_match_the_pin():
-    pin = parse_lines(CONTRACT)[0]
-    commit = (
-        pin.ref if re.fullmatch(r"[0-9a-f]{40}", pin.ref) else resolve_tag(pin.repository, pin.ref)
-    )
-    for path in sorted(FIXTURES.rglob("*.json")):
-        relative = path.relative_to(FIXTURES).as_posix()
-        url = f"https://raw.githubusercontent.com/{pin.owner}/{pin.repo}/{commit}/schema/{relative}"
-        with urllib.request.urlopen(url, timeout=60) as response:
-            assert response.read() == path.read_bytes(), relative
 
 
 def _plant(venv: Path, name: str, version: str, commit: str) -> None:
@@ -714,7 +680,6 @@ def _execute(tmp_path, code, stderr, payload, *, media=None, arguments=None):
         out=tmp_path / "out",
         media_dir=media,
         work=tmp_path / "work",
-        fetch=lambda url: _schema_fetch(url),
         resolve=_resolve,
         run=_runner(code, stderr, payload, calls),
         injected={line: json.dumps(document).encode()},
@@ -816,9 +781,8 @@ def _cli(tmp_path, monkeypatch, code, stderr, payload) -> int:
     lines.write_text(LINE + "\n", encoding="utf-8")
 
     def fetch(url):
-        if url.endswith("/widget.json"):
-            return json.dumps(_descriptor()).encode()
-        return _schema_fetch(url)
+        assert url.endswith("/widget.json"), url
+        return json.dumps(_descriptor()).encode()
 
     monkeypatch.setattr("capability_verifier.evaluators.fetch_bytes", fetch)
     monkeypatch.setattr("capability_verifier.evaluators.resolve_tag", _resolve)
@@ -968,22 +932,6 @@ def test_media_is_passed_only_when_media_json_is_present(tmp_path):
     assert "--media" not in launched
 
 
-def test_a_moved_contract_tag_is_refused():
-    def resolve(repository, tag):
-        if (repository, tag) == ("Living-Proof-Labs/livingproof-evaluator", "v1.13.0"):
-            return "b" * 40
-        return COMMIT
-
-    with pytest.raises(Refusal, match="109f25cbe83ad0f01f6f773737c10e7fb5092dec"):
-        prepare(
-            LINE + "\n",
-            fetch=lambda url: _schema_fetch(url),
-            resolve=resolve,
-            run=_no_branch,
-            injected={LINE: json.dumps(_descriptor()).encode()},
-        )
-
-
 def test_place_refuses_an_unknown_kind(tmp_path):
     bundle = tmp_path / "manifest.json"
     bundle.write_text('{"assessment": {"runs": []}}\n', encoding="utf-8")
@@ -1021,7 +969,6 @@ def test_a_result_is_stored_by_id_and_grades_stay(tmp_path):
         out=tmp_path / "out",
         bundle=manifest,
         work=tmp_path / "work",
-        fetch=lambda url: _schema_fetch(url),
         resolve=_resolve,
         run=_runner(0, "", payload, []),
         injected={LINE: json.dumps(_descriptor()).encode()},
@@ -1045,7 +992,6 @@ def test_a_declared_integrity_refusal_preserves_the_bundle_file(tmp_path):
             out=tmp_path / "out",
             bundle=manifest,
             work=tmp_path / "work",
-            fetch=lambda url: _schema_fetch(url),
             resolve=_resolve,
             run=_runner(2, "no trials\n", None, []),
             injected={LINE: json.dumps(_descriptor()).encode()},
@@ -1115,7 +1061,6 @@ def _run_advisory(tmp_path, code, stderr, payload, *, descriptor=None, bundle=No
         out=tmp_path / "out",
         bundle=bundle,
         work=work or (tmp_path / "work"),
-        fetch=lambda url: _schema_fetch(url),
         resolve=_resolve,
         run=_advisory_runner(code, stderr, payload, [], document["package"]["name"]),
         injected={LINE: json.dumps(document).encode()},
@@ -1445,7 +1390,6 @@ def test_a_run_replaces_a_stale_details_file_and_note(tmp_path):
         evidence=tmp_path / "evidence.json",
         out=tmp_path / "out",
         work=tmp_path / "work",
-        fetch=lambda url: _schema_fetch(url),
         resolve=_resolve,
         run=_exclusive_details_runner(payload, "health.json", fresh),
         injected={LINE: json.dumps(_advisory_descriptor()).encode()},
@@ -1504,7 +1448,6 @@ def test_a_fresh_directory_leaves_other_output_in_place(tmp_path):
         evidence=tmp_path / "evidence.json",
         out=out,
         work=tmp_path / "work",
-        fetch=lambda url: _schema_fetch(url),
         resolve=_resolve,
         run=run,
         injected={LINE: json.dumps(_advisory_descriptor()).encode()},
@@ -1545,9 +1488,8 @@ def _advisory_cli(tmp_path, monkeypatch, writer, *, report_dir=None):
     descriptor = _advisory_descriptor()
 
     def fetch(url):
-        if url.endswith("/widget.json"):
-            return json.dumps(descriptor).encode()
-        return _schema_fetch(url)
+        assert url.endswith("/widget.json"), url
+        return json.dumps(descriptor).encode()
 
     def run(command, **kwargs):
         if command[:2] == ["git", "ls-remote"]:
@@ -1786,7 +1728,7 @@ def test_two_advisors_citing_one_path_refuse_only_the_second(tmp_path, monkeypat
         for line, document in descriptors.items():
             if url.endswith(line.rsplit("/", 1)[-1]):
                 return json.dumps(document).encode()
-        return _schema_fetch(url)
+        raise AssertionError(url)
 
     def run(command, **kwargs):
         if command[:2] == ["git", "ls-remote"]:

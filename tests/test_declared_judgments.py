@@ -113,7 +113,8 @@ def test_no_declarations_require_no_network(monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("empty declaration contacted a remote service")
 
-    monkeypatch.setattr(evaluators, "_contract", forbidden)
+    monkeypatch.setattr(evaluators, "fetch_bytes", forbidden)
+    monkeypatch.setattr(evaluators.evaluator_schemas, "load", forbidden)
     assert evaluators.prepare("") == []
 
 
