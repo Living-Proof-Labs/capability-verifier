@@ -247,7 +247,7 @@ def test_empty_step_list_is_reread_only_for_the_selected_job():
         return job
 
     assert pypi.publication_step({**job, "steps": []}, request, pauses.append) == job["steps"][0]
-    assert calls == ["actions/jobs/2"] and pauses == [15]
+    assert calls == ["actions/jobs/2"] and pauses == [60]
 
 
 @pytest.mark.parametrize(
@@ -270,19 +270,68 @@ def test_reread_refuses_changed_job_or_malformed_or_ambiguous_steps(change):
     waits = []
     with pytest.raises(ValueError):
         pypi.publication_step({**job, "steps": []}, lambda _: {**job, **change}, waits.append)
-    assert waits == [15]
+    assert waits == [60]
 
 
 def test_permanent_empty_or_inaccessible_job_cannot_authorize_release():
     job = release_fixture()[f"{ATTEMPT_PATH}/jobs?per_page=100"]["jobs"][1]
     empty = {**job, "steps": []}
     waits = []
-    with pytest.raises(ValueError, match="no steps"):
+    with pytest.raises(ValueError, match="Timed out"):
         pypi.publication_step(empty, lambda _: empty, waits.append)
-    assert waits == [15] * 20
+    assert waits == [60] * 30
 
     def denied(_):
         raise PermissionError("job inaccessible")
 
     with pytest.raises(PermissionError):
         pypi.publication_step(empty, denied, lambda _: None)
+
+
+@pytest.mark.parametrize("finish", [True, False])
+def test_observed_publisher_step_indexing_sequence(finish):
+    job = release_fixture()[f"{ATTEMPT_PATH}/jobs?per_page=100"]["jobs"][1]
+    success = job["steps"][0]
+    pending = dict(success, status="pending", conclusion=None, started_at=None, completed_at=None)
+    running = dict(pending, status="in_progress", started_at=success["started_at"])
+    sequence = [pending] * 9 + [running] * 12
+    if finish:
+        sequence.append(success)
+    requests = []
+
+    def request(path):
+        requests.append(path)
+        return dict(job, steps=[sequence.pop(0) if sequence else running])
+
+    waits = []
+    empty = dict(job, steps=[])
+    if finish:
+        assert pypi.publication_step(empty, request, waits.append) == success
+        assert len(waits) == 22
+    else:
+        with pytest.raises(ValueError, match="Timed out"):
+            pypi.publication_step(empty, request, waits.append)
+        assert len(waits) == 30
+    assert waits == [60] * len(requests)
+    assert set(requests) == {"actions/jobs/2"}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"status": "completed", "conclusion": "failure"},
+        {"status": "in_progress", "started_at": "invalid"},
+        {"status": "pending", "conclusion": "success"},
+        {"status": "pending", "completed_at": "2026-12-03T02:03:00Z"},
+        {"status": "unknown"},
+        {"status": None},
+    ],
+)
+def test_invalid_or_failed_step_refuses_before_another_read(change):
+    job = release_fixture()[f"{ATTEMPT_PATH}/jobs?per_page=100"]["jobs"][1]
+    step = dict(
+        job["steps"][0], status="pending", conclusion=None, started_at=None, completed_at=None
+    )
+    step.update(change)
+    with pytest.raises(ValueError):
+        pypi.publication_step(dict(job, steps=[step]), pytest.fail, pytest.fail)
