@@ -72,7 +72,7 @@ def build_wheel(dest: Path) -> Path:
 
 def install_wheel(wheel: Path, venv: Path) -> Path:
     python = venv / "bin" / "python"
-    subprocess.run(["uv", "venv", "-q", "--python", "3.12", str(venv)], check=True)
+    subprocess.run(["uv", "venv", "-q", "--python", sys.executable, str(venv)], check=True)
     env = os.environ.copy()
     env["VIRTUAL_ENV"] = str(venv)
     env.pop("PYTHONPATH", None)

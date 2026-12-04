@@ -233,7 +233,7 @@ jobs:
               raise SystemExit(f"engine digest {record['digest']!r} is not the pinned {record['locked_digest']}: {record.get('unavailable')}")
           PY
   release:
-    needs: [verify, report, report-results, documentation, devcontainer, verifier-image-record, real-report-arm64, scenario-e2e-check, wheel-install]
+    needs: [verify, report, report-results, documentation, devcontainer, verifier-image-record, real-report-arm64, scenario-e2e-check, wheel-install, functional-python]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
@@ -783,13 +783,53 @@ jobs:
         run: python3 .github/scripts/check_wheel_install.py
       - name: Exercise release assembly and both installed distributions without publication
         run: bash .github/scripts/build_release_dist.sh 0.0.0 "$RUNNER_TEMP/verifier-candidates"
+
+  functional-python:
+    name: Functional tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Confirm the job interpreter
+        run: python -c "import sys; assert sys.version_info[:2] == tuple(int(part) for part in '${{ matrix.python }}'.split('.'))"
+      - name: Install locked dependencies and run functional tests
+        env:
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          LIVINGPROOF_VERIFIER_VERSION: dev
+        run: |
+          mkdir -p artifacts
+          uv sync --locked
+          uv run --locked --no-sync pytest tests/test_declared_pipeline.py tests/test_declared_judgments.py tests/test_integrity_real_run_id_attaches.py tests/test_requires_python.py -v --junitxml=artifacts/functional-${{ matrix.python }}.xml
+      - name: Install the wheel into a clean venv and verify
+        env:
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          LIVINGPROOF_VERIFIER_VERSION: dev
+        run: python .github/scripts/check_wheel_install.py
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: functional-python-${{ matrix.python }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: artifacts/functional-*.xml
+          if-no-files-found: error
+          retention-days: 14
+
   verification-gate:
     name: Repository verification gate
     # Always runs, so a failed or cancelled job still reports this required check.
     # Only the skips listed per event in ALLOWED_SKIPS pass; every other job must succeed.
     # Adding a verification job to this workflow requires adding it to `needs` here.
     if: always()
-    needs: [devcontainer, verify, real-report-arm64, report, report-results, verifier-image-record, documentation, hallway-image-pr, scenario-e2e-plan, scenario-e2e, scenario-e2e-check, wheel-install]
+    needs: [devcontainer, verify, real-report-arm64, report, report-results, verifier-image-record, documentation, hallway-image-pr, scenario-e2e-plan, scenario-e2e, scenario-e2e-check, wheel-install, functional-python]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: {}
