@@ -240,6 +240,38 @@ jobs:
     uses: Living-Proof-Labs/collaboration-guidelines/.github/workflows/semantic-release.yml@v9.12.0
     with:
       draft-release: true
+  package-release:
+    needs: release
+    if: needs.release.outputs.draft-created == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.retain.outputs.artifact-id }}
+      attempt: ${{ steps.identity.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          ref: ${{ needs.release.outputs.git-tag }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      - id: identity
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+          RELEASE_TAG: ${{ needs.release.outputs.git-tag }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$RELEASE_TAG" = "v$VERSION"
+          bash .github/scripts/build_release_dist.sh "$VERSION" "$RUNNER_TEMP/distributions"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - id: retain
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verifier-distributions-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/distributions/
+          if-no-files-found: error
   release-reports:
     # Publishes the draft release, so it waits for every hallway image job: a failed image never
     # gets a published release. Explicit results, because a skipped/failed need must stop this
@@ -248,6 +280,7 @@ jobs:
       - verify
       - report
       - release
+      - package-release
       - hallway-image-tag
       - hallway-image-build
       - hallway-image-merge
@@ -256,6 +289,8 @@ jobs:
       ${{ !cancelled()
       && needs.release.outputs.draft-created == 'true'
       && needs.verify.result == 'success'
+      && needs.package-release.result == 'success'
+      && needs.package-release.outputs.attempt == github.run_attempt
       && needs.report.result == 'success'
       && needs.release.result == 'success'
       && needs.hallway-image-tag.result == 'success'
@@ -271,6 +306,11 @@ jobs:
           ref: ${{ needs.release.outputs.git-tag }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.package-release.outputs.artifact-id }}
+          path: distributions
+          merge-multiple: true
       - name: Bind the verified image index to the release source
         env:
           RELEASE_TAG: ${{ needs.release.outputs.git-tag }}
@@ -282,7 +322,10 @@ jobs:
           docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw > image-index.json
           python3 tools/release_image.py --tag "$RELEASE_TAG" --commit "$RELEASE_COMMIT" \
             --image "$IMAGE" --digest "$DIGEST" --index image-index.json --output release-image
-          (cd release-image && sha256sum -c SHA256SUMS)
+          wheel="livingproof_verifier-${RELEASE_TAG#v}-py3-none-any.whl"
+          source="livingproof_verifier-${RELEASE_TAG#v}.tar.gz"
+          cp "distributions/$wheel" "distributions/$source" release-image/
+          (cd release-image && sha256sum "$wheel" "$source" >> SHA256SUMS && sha256sum -c SHA256SUMS)
       - name: Publish verified image metadata and verify public downloads
         uses: Living-Proof-Labs/collaboration-guidelines/.github/actions/publish-draft-release@v9.12.0
         with:
@@ -291,8 +334,37 @@ jobs:
           assets: |
             release-image/release-image.json
             release-image/image-index.json
+            release-image/livingproof_verifier-${{needs.release.outputs.version}}-py3-none-any.whl
+            release-image/livingproof_verifier-${{needs.release.outputs.version}}.tar.gz
             release-image/SHA256SUMS
 
+  queue-pypi:
+    # Neither GitHub release publication nor Pages depends on this relay or PyPI.
+    # The separate receiver waits for this exact sender job.
+    needs: [release, package-release, release-reports]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'Living-Proof-Labs/capability-verifier' && github.ref_protected &&
+      needs.release.outputs.draft-created == 'true' &&
+      needs.release.outputs.git-tag == format('v{0}', needs.release.outputs.version) &&
+      needs.release.outputs.commit == github.sha &&
+      needs.package-release.result == 'success' &&
+      needs.package-release.outputs.attempt == github.run_attempt &&
+      needs.release-reports.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    concurrency:
+      group: verifier-pypi-queue-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: Living-Proof-Labs/collaboration-guidelines/.github/actions/dispatch-pypi@61a505a45bce05f8b2ff05416040f26d46b27d00 # v9.16.0
+        with:
+          tag: ${{ needs.release.outputs.git-tag }}
+          source-sha: ${{ github.sha }}
+          source-event: push-attempt
   hallway-image-tag:
     # Version tags are never retagged: an existing image:<version> fails the release. Only an
     # explicit registry "manifest unknown"/not-found counts as absent; any other error fails.
@@ -709,6 +781,8 @@ jobs:
           SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           LIVINGPROOF_VERIFIER_VERSION: dev
         run: python3 .github/scripts/check_wheel_install.py
+      - name: Exercise release assembly and both installed distributions without publication
+        run: bash .github/scripts/build_release_dist.sh 0.0.0 "$RUNNER_TEMP/verifier-candidates"
   verification-gate:
     name: Repository verification gate
     # Always runs, so a failed or cancelled job still reports this required check.

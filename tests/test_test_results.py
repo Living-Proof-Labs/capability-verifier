@@ -37,6 +37,8 @@ JOB_PERMISSIONS = {
     "report-results": None,
     "release": {"contents": "write"},
     "release-reports": {"contents": "write"},
+    "package-release": {"contents": "read"},
+    "queue-pypi": {"contents": "read", "actions": "write"},
     "hallway-image-tag": {"packages": "read"},
     "hallway-image-build": {"contents": "read", "packages": "write"},
     "hallway-image-merge": {"contents": "write", "packages": "write"},
