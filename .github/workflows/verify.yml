@@ -119,6 +119,12 @@ jobs:
         with:
           version: '3.54.0'
       - run: task test:real-report
+      # Native arm64 pass of the release assembly in the shared image (amd64: wheel-install).
+      - name: Exercise release assembly and both installed distributions in the shared image
+        run: |
+          export LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)"
+          docker compose -f compose.packaging.yml run --build --rm packaging \
+            bash .github/scripts/build_release_dist.sh 0.0.0 verifier-candidates
       - uses: actions/upload-artifact@v4.6.2
         if: ${{ !cancelled() }}
         with:
@@ -254,9 +260,6 @@ jobs:
         with:
           ref: ${{ needs.release.outputs.git-tag }}
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          python-version: "3.12"
       - id: identity
         env:
           VERSION: ${{ needs.release.outputs.version }}
@@ -264,13 +267,20 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$RELEASE_TAG" = "v$VERSION"
-          bash .github/scripts/build_release_dist.sh "$VERSION" "$RUNNER_TEMP/distributions"
           echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      # Build and check both archives in the shared Living Proof image, as the caller.
+      - name: Build the distributions and install each in a fresh environment
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          export LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)"
+          docker compose -f compose.packaging.yml run --build --rm packaging \
+            bash .github/scripts/build_release_dist.sh "$VERSION" distributions
       - id: retain
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: verifier-distributions-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/distributions/
+          path: distributions/
           if-no-files-found: error
   release-reports:
     # Publishes the draft release, so it waits for every hallway image job: a failed image never
@@ -781,8 +791,12 @@ jobs:
           SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           LIVINGPROOF_VERIFIER_VERSION: dev
         run: python3 .github/scripts/check_wheel_install.py
-      - name: Exercise release assembly and both installed distributions without publication
-        run: bash .github/scripts/build_release_dist.sh 0.0.0 "$RUNNER_TEMP/verifier-candidates"
+      # The same image path the tagged release and the PyPI receiver use, without publication.
+      - name: Exercise release assembly and both installed distributions in the shared image
+        run: |
+          export LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)"
+          docker compose -f compose.packaging.yml run --build --rm packaging \
+            bash .github/scripts/build_release_dist.sh 0.0.0 verifier-candidates
 
   functional-python:
     name: Functional tests (Python ${{ matrix.python }})
