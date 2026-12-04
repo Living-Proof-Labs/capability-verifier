@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from test_collect_counts import PATTERN, _layout, _result
 from test_collect_integrity import _bundle, _robot_grades, _write
-from test_evaluators import COMMIT, ROOT, _no_branch, _plant, _resolve, _schema_fetch
+from test_evaluators import COMMIT, ROOT, _no_branch, _plant, _resolve
 from test_evaluators import _result as _validated_result
 
 from capability_verifier import collect as collector
@@ -79,7 +79,6 @@ def _loader(tmp_path, phase="trial", world=False, line=LINE, **extra):
         phase=phase,
         kind="scenario",
         thresholds=thresholds,
-        fetch=lambda url: _schema_fetch(url),
         resolve=_resolve,
         run=_run([]),
         injected={line: SCENARIO.read_bytes()},

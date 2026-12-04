@@ -38,6 +38,10 @@ to the grade. Every expected trial must have a digest-bound verdict from each
 declared grader. FAIL is a robot verdict; a refused, missing or crashed evaluator
 is an operational error (exit 2), with no completed output directory.
 
+Descriptors and results are validated against the evaluator contract schemas of the
+`livingproof-evaluator` package that Verifier depends on. They are read from the
+installed package, with no download, and a contract upgrade is a bump of that dependency.
+
 The existing result contract calls trial grading results `kind: scenario`. That
 is a contract shape, not an implicit Scenario evaluator. Non-grading run results
 are retained without changing robot grades or inventing a run conclusion.
