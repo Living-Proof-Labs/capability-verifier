@@ -800,21 +800,21 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: ${{ matrix.python }}
-      - name: Confirm the job interpreter
-        run: python -c "import sys; assert sys.version_info[:2] == tuple(int(part) for part in '${{ matrix.python }}'.split('.'))"
       - name: Install locked dependencies and run functional tests
         env:
           SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           LIVINGPROOF_VERIFIER_VERSION: dev
         run: |
           mkdir -p artifacts
-          uv sync --locked
-          uv run --locked --no-sync pytest tests/test_declared_pipeline.py tests/test_declared_judgments.py tests/test_integrity_real_run_id_attaches.py tests/test_requires_python.py -v --junitxml=artifacts/functional-${{ matrix.python }}.xml
+          interpreter=$(uv python find "${{ matrix.python }}")
+          "$interpreter" -c "import sys; assert sys.version_info[:2] == tuple(int(part) for part in '${{ matrix.python }}'.split('.'))"
+          uv sync --locked --python "${{ matrix.python }}"
+          uv run --locked --no-sync --python "${{ matrix.python }}" pytest tests/test_declared_pipeline.py tests/test_declared_judgments.py tests/test_integrity_real_run_id_attaches.py tests/test_requires_python.py -v --junitxml=artifacts/functional-${{ matrix.python }}.xml
       - name: Install the wheel into a clean venv and verify
         env:
           SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           LIVINGPROOF_VERIFIER_VERSION: dev
-        run: python .github/scripts/check_wheel_install.py
+        run: uv run --locked --no-sync --python "${{ matrix.python }}" python .github/scripts/check_wheel_install.py
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4.6.2
         with:
