@@ -16,15 +16,7 @@ for suffix in py3-none-any.whl tar.gz; do
   python="$tmp/$suffix/bin/python"
   uv --no-config pip install --python "$python" --default-index https://pypi.org/simple "$dist/$filename"
   uv --no-config pip check --python "$python"
-  "$python" -I - "$version" <<'PY'
-import sys
-from importlib.metadata import distribution, packages_distributions
-dist = distribution("livingproof-verifier")
-assert dist.version == sys.argv[1]
-assert packages_distributions()["capability_verifier"] == [dist.metadata["Name"]]
-(entry,) = dist.entry_points.select(group="livingproof.capability.commands", name="verify")
-assert entry.value == "capability_verifier.plugin:verify"
-PY
+  "$python" -I "$root/.github/scripts/check_installed_distribution.py" "$version"
   LIVINGPROOF_VERIFIER_VERSION="$version" "$python" -I -m capability_verifier.run \
     "$root/tests/fixtures/hallway/evidence-2.0.0/manifest.json" "$tmp/result-$suffix"
   test -f "$tmp/result-$suffix/judgments.json"
