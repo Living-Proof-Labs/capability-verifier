@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# Package builds and release-archive checks run in the shared Living Proof development image,
+# through the Dockerfile's `development` target, so its digest pin stays in one place.
+# Run as the caller: LOCAL_UID=$(id -u) LOCAL_GID=$(id -g) \
+#   docker compose -f compose.packaging.yml run --build --rm packaging bash <script> ...
+services:
+  packaging:
+    build:
+      context: .
+      target: development
+      secrets:
+        - ca
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    working_dir: /workspace/verifier
+    environment:
+      HOME: /tmp/home
+      UV_CACHE_DIR: /tmp/verifier-uv-cache
+      PYTHONDONTWRITEBYTECODE: "1"
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: "*"
+    volumes:
+      - .:/workspace/verifier
+    init: true
+secrets:
+  ca:
+    file: ${HOST_BUILD_CA_FILE:-./tools/empty-ca.pem}

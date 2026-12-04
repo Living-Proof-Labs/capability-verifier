@@ -52,15 +52,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/prepare_pypi.py --scratch "$RUNNER_TEMP/verifier-github-release" --output pypi-dist
+      # The shared metadata action runs twine through the runner's uv; nothing else needs it.
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           python-version: '3.12'
           version: '0.13.10'
       - name: Check exact staged distribution metadata
         uses: Living-Proof-Labs/collaboration-guidelines/.github/actions/check-pypi-metadata@179c230099dc0a8516802ca2fd67f466c2a05818 # v9.18.5
-      - name: Independently verify and clean-install each original distribution
+      - name: Independently verify and clean-install each original distribution in the shared image
         shell: bash
-        run: bash .github/scripts/check_release_dist.sh "$GITHUB_WORKSPACE/pypi-dist" "${RELEASE_TAG#v}"
+        run: |
+          export LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)"
+          docker compose -f compose.packaging.yml run --build --rm packaging \
+            bash .github/scripts/check_release_dist.sh pypi-dist "${RELEASE_TAG#v}"
       - id: retain
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
