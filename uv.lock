@@ -313,21 +313,21 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "jsonschema", specifier = "==4.26.0" },
-    { name = "livingproof-evaluator", specifier = "==1.17.0" },
-    { name = "livingproof-sim-mujoco", specifier = "==3.10.19" },
-    { name = "pyyaml", specifier = "==6.0.4" },
+    { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "livingproof-evaluator", specifier = ">=1.17.0" },
+    { name = "livingproof-sim-mujoco", specifier = ">=3.10.19" },
+    { name = "pyyaml", specifier = ">=6.0.4" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "livingproof-capability-report", specifier = "==5.0.33" },
-    { name = "livingproof-common", specifier = "==1.0.75" },
-    { name = "playwright", specifier = "==1.64.1" },
-    { name = "pytest", specifier = "==9.0.3" },
-    { name = "pytest-bdd", specifier = "==8.1.0" },
-    { name = "ruff", specifier = "==0.17.6" },
-    { name = "zensical", specifier = "==0.0.73" },
+    { name = "livingproof-capability-report", specifier = ">=5.0.33" },
+    { name = "livingproof-common", specifier = ">=1.0.75" },
+    { name = "playwright", specifier = ">=1.64.1" },
+    { name = "pytest", specifier = ">=9.0.3" },
+    { name = "pytest-bdd", specifier = ">=8.1.0" },
+    { name = "ruff", specifier = ">=0.17.6" },
+    { name = "zensical", specifier = ">=0.0.73" },
 ]
 
 [[package]]
