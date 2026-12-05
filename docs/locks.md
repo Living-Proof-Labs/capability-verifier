@@ -266,7 +266,10 @@ It validates current evidence before executing declarations and writes
 Only declared grading results contribute decisions. Missing expected results,
 malformed results, execution errors and refusals cannot produce PASS.
 Non-grading results remain separate from grading decisions. The verifier does
-not run named evaluator fallback jobs or derive evaluator thresholds.
+not run named evaluator fallback jobs or derive evaluator thresholds. A line
+whose descriptor takes `{thresholds}` gets the file named by the workflow's `thresholds`
+input (a path in the caller repository), passed through unchanged; with no input it
+is refused.
 
 The assessing jobs fetch the specs commit the evidence lock declares with
 `tools/fetch_hallway_specs.py --from evidence/manifest.json`. Every file in

@@ -36,7 +36,7 @@ def make_repository(work):
     return repo, commit
 
 
-def resources(repo, commit, mode="PASS", dependency_error=False):
+def resources(repo, commit, mode="PASS", dependency_error=False, takes_thresholds=False):
     descriptor = {
         "format": "livingproof-evaluator-implementation/1",
         "id": "declared-fixture",
@@ -49,6 +49,15 @@ def resources(repo, commit, mode="PASS", dependency_error=False):
         "exit_codes": {"0": "result", "2": "refused"},
         "result": "livingproof-evaluator-result/1.1.0",
     }
+
+    if takes_thresholds:
+        # The descriptor names the resource token and no value: the caller supplies it.
+        descriptor["arguments"] = [
+            "{evidence_manifest}",
+            "{result_dir}",
+            "--thresholds",
+            "{thresholds}",
+        ]
 
     def resolve(repository, tag):
         assert repository == "fixture/grader"

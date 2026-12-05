@@ -439,6 +439,49 @@ def _metadata(path: Path) -> dict[str, str]:
     return fields
 
 
+MAX_RESOURCE_BYTES = 1 << 20
+
+
+def caller_resource(
+    path: str | Path | None, *, root: Path | None = None, name: str = "resource"
+) -> Path | None:
+    """A caller-supplied JSON resource, checked before any declared evaluator installs.
+
+    Empty or ``None`` means the caller gave none; a descriptor that needs it then
+    refuses with ``{name} was not given``. With ``root`` the path is read relative to
+    that directory (the caller's checkout) and must stay inside it. The file must be a
+    regular file, not a symlink, small, and a JSON object. Its content is never read
+    for meaning here: the verifier passes the file through and does not compute or
+    edit it.
+    """
+    if path is None or str(path) == "":
+        return None
+    candidate = Path(path)
+    if root is not None:
+        if candidate.is_absolute() or ".." in candidate.parts:
+            raise Refusal(f"{name} {str(path)!r} must be a path inside the caller checkout")
+        base = root.resolve()
+        candidate = base / candidate
+        for part in [candidate, *candidate.parents]:
+            if part == base:
+                break
+            if part.is_symlink():
+                raise Refusal(f"{name} {str(path)!r} must not pass through a symlink")
+        if not candidate.resolve().is_relative_to(base):
+            raise Refusal(f"{name} {str(path)!r} must be a path inside the caller checkout")
+    elif candidate.is_symlink():
+        raise Refusal(f"{name} {str(path)!r} must not be a symlink")
+    if not candidate.is_file():
+        raise Refusal(f"{name} {str(path)!r} is not a file")
+    if candidate.stat().st_size > MAX_RESOURCE_BYTES:
+        raise Refusal(f"{name} {str(path)!r} is larger than {MAX_RESOURCE_BYTES} bytes")
+    try:
+        load_object(candidate.read_bytes())
+    except Refusal as exc:
+        raise Refusal(f"{name} {str(path)!r} is not a JSON object: {exc}") from exc
+    return candidate
+
+
 def _given(evidence: Path, media_dir: Path | None, result: Path) -> dict[str, str | None]:
     media = None
     if media_dir is not None and (media_dir / "media.json").is_file():
@@ -763,6 +806,7 @@ def _execute_scenario(
     package installation; the verifier never synthesizes them from a robot profile.
     """
     descriptor = prepared.document
+    thresholds = caller_resource(thresholds, name="thresholds")
     stages = [("trial", descriptor)] if phase in {"trial", "both"} else []
     if phase in {"media", "both"} and isinstance(descriptor.get("media"), dict):
         if media_dir is not None:

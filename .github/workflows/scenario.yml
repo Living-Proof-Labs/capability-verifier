@@ -72,6 +72,14 @@ on:
         description: Newline-separated immutable evaluator declarations. Empty runs none.
         type: string
         default: ''
+      thresholds:
+        description: >-
+          Path in the caller repository of a JSON object file. It is passed to each declared
+          line whose descriptor takes {thresholds}. The verifier checks it is a plain file
+          inside the caller checkout and passes it through; it never computes or edits it.
+          Empty gives no file, and such a line is refused.
+        type: string
+        default: ''
     outputs:
       configurations:
         description: JSON list of the configurations that ran
@@ -640,6 +648,14 @@ jobs:
       - if: needs.plan.outputs.verifier-image == ''
         run: python3 -m pip install --user uv==0.13.6
       - run: uv sync --locked
+      - name: Caller repository, for the declared thresholds file
+        if: inputs.thresholds != ''
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          path: caller
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: ${{ inputs.artifact-prefix }}evidence-${{ matrix.configuration }}
@@ -649,11 +665,13 @@ jobs:
       - name: Run only declared evaluators
         env:
           EVALUATORS: ${{ inputs.evaluators }}
+          THRESHOLDS: ${{ inputs.thresholds }}
           SOURCE_COMMIT: ${{ needs.plan.outputs.verifier-commit }}
         run: |
           printf '%s\n' "$EVALUATORS" > evaluators.txt
           PYTHONPATH=src uv run --no-sync python -m capability_verifier.run evidence/manifest.json verified \
-            --report-bundle --evaluators evaluators.txt --specs-root .specs-hallway --worlds-root .worlds
+            --report-bundle --evaluators evaluators.txt --specs-root .specs-hallway --worlds-root .worlds \
+            --resource-root caller --thresholds "$THRESHOLDS"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

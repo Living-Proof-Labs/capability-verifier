@@ -277,7 +277,18 @@ def main(argv=None):
     parser.add_argument("--specs-root", type=Path)
     parser.add_argument("--worlds-root", type=Path)
     parser.add_argument(
-        "--thresholds", type=Path, help="explicit resource required by some released descriptors"
+        "--thresholds",
+        type=lambda value: Path(value) if value else None,
+        help=(
+            "JSON object file for a declared line whose descriptor takes {thresholds}. "
+            "Read relative to --resource-root when that is given. Empty means none. "
+            "The verifier passes it through and never computes it"
+        ),
+    )
+    parser.add_argument(
+        "--resource-root",
+        type=Path,
+        help="the caller's checkout; --thresholds is a path inside it",
     )
     parser.add_argument("--media-dir", type=Path)
     args = parser.parse_args(argv)
@@ -289,7 +300,9 @@ def main(argv=None):
             report_bundle=args.report_bundle,
             specs_root=args.specs_root,
             worlds_root=args.worlds_root,
-            thresholds=args.thresholds,
+            thresholds=evaluators.caller_resource(
+                args.thresholds, root=args.resource_root, name="thresholds"
+            ),
             media_dir=args.media_dir,
             phase="trial",
         )

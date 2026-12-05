@@ -15,7 +15,12 @@ def main():
         choices=["PASS", "FAIL", "missing", "refused", "error", "wrong-reference"],
         default="PASS",
     )
+    p.add_argument("--thresholds", type=Path)
     a = p.parse_args()
+    if a.thresholds is not None:
+        # A resource the caller passed through: the verdict is what the file says, so a
+        # test sees whether the file itself reached this process.
+        a.mode = json.loads(a.thresholds.read_text())["verdict"]
     if a.mode == "refused":
         return 2
     if a.mode == "error":

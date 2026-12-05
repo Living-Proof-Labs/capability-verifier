@@ -36,13 +36,14 @@ selection, malformed evidence, omitted results, refusal, crash and dependency fa
 
 ## Real dependencies and release blockers
 
-Scenario v1.9.5 (`432d9f0487ad5719d19a85848235d315c5841216`) requires an explicit
-`{thresholds}` file. Verifier no longer derives it. The loader refuses the missing
-resource before installing the evaluator. Its owning package needs an authenticated
-catalog/configuration resolver: its current frozen hallway branch bypasses catalog
-resolution; automatic corner resolution verifies world identity but does not bind
-parameters bytes to the pinned commit, and absent manifest speed can overwrite
-catalog speed. Do not replace these gaps with Verifier-owned checks.
+A declared line whose descriptor takes `{thresholds}` needs the caller's file. The
+workflows take it as the `thresholds` input, a path in the caller repository, and
+`capability_verifier.run` takes `--thresholds` with `--resource-root`. The verifier checks
+the file before anything installs (a plain JSON object inside the caller checkout, no
+symlink, at most 1 MiB) and passes it through. It does not compute or edit it, and it
+refuses a line that needs the file when the caller gave none (`{thresholds} was not
+given`). The owning package may still resolve its own limits from the catalog. Until a
+release does, the caller supplies them. Do not replace this with Verifier-owned checks.
 
 Reports Action v6.1.0 (`b8abf6a64a866f9c65b5bb3c96ea5ff0841b10d8`) pins reusable
 Verifier workflow, API source and image to a released Verifier. Its evaluator
@@ -57,8 +58,8 @@ publication or new simulation result.
 
 ## Explicit resources
 
-Some existing descriptors require `--thresholds`, `--specs-root`, `--worlds-root`
-or `--media-dir`. These are caller-provided resources passed to the evaluator;
+Some existing descriptors require `--thresholds` (see above), `--specs-root`,
+`--worlds-root` or `--media-dir`. These are caller-provided resources passed to the evaluator;
 Verifier does not interpret them to decide the robot's result. The current reusable
 workflow executes trial descriptors; media-stage descriptor orchestration remains
 an integration boundary and must not be represented as working by using old outputs.

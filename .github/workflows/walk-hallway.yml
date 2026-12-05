@@ -88,6 +88,13 @@ on:
           caller.
         type: string
         default: ''
+      thresholds:
+        description: >-
+          Path in the caller repository of a JSON object file, passed to each declared
+          line whose descriptor takes {thresholds}. Empty gives no file, and such a line
+          is refused. The verifier passes it through and never computes it.
+        type: string
+        default: ''
     outputs:
       configurations:
         description: JSON list of the configurations that ran
@@ -116,3 +123,4 @@ jobs:
       check: ${{ inputs.check }}
       media: ${{ inputs.media }}
       evaluators: ${{ inputs.evaluators }}
+      thresholds: ${{ inputs.thresholds }}
