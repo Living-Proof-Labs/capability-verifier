@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Use the released organization preset while retaining Python project and development-container coverage.",
   "extends": [
-    "github>Living-Proof-Labs/collaboration-guidelines:renovate-preset#v9.21.0"
+    "github>Living-Proof-Labs/collaboration-guidelines:renovate-batching/consumers#v9.21.0"
   ],
   "enabledManagers": [
     "github-actions",
@@ -32,17 +32,9 @@
       "description": "Self image. Each release publishes a new capability-verifier-hallway image, and an automerged pin to it is a releasable commit that publishes another image (the v2.7.0, v2.7.1, v2.7.2 loop on 2026-11-18). Keep the pin at a reviewed release: no automerge, and at most one proposal a month, merged deliberately.",
       "matchPackageNames": ["ghcr.io/living-proof-labs/capability-verifier-hallway"],
       "automerge": false,
+      "groupName": "Verifier hallway self-image",
+      "groupSlug": "verifier-hallway-self-image",
       "schedule": ["* * 1 * *"]
-    },
-    {
-      "description": "Bump livingproof-sim-mujoco and livingproof-common together (#382). Their pins lock each other: a sim-mujoco bump needs the Common it pins, and a Common-only bump conflicts with the current sim-mujoco pin. Until the shared preset treats Living Proof PyPI packages as internal by name (collaboration-guidelines#204), this group also uses the internal schedule and limits so the coupled pull request is not rate-limited. After #204 these settings stay the same as the preset, so the rule works with or without that change.",
-      "matchManagers": ["pep621"],
-      "matchDatasources": ["pypi"],
-      "matchPackageNames": ["livingproof-sim-mujoco", "livingproof-common"],
-      "groupName": "livingproof-sim-mujoco and livingproof-common",
-      "schedule": ["at any time"],
-      "prHourlyLimit": 0,
-      "prConcurrentLimit": 0
     }
   ]
 }
