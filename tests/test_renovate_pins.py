@@ -29,7 +29,7 @@ RUNTIME_PACKAGE = "pyyaml"
 SAME_FILE_PACKAGE = "actions/checkout"
 RUNTIME_REPORTER = "livingproof-capability-report"
 PRESET = re.compile(
-    r"github>Living-Proof-Labs/collaboration-guidelines:renovate-preset#v[0-9]+\.[0-9]+\.[0-9]+"
+    r"github>Living-Proof-Labs/collaboration-guidelines:renovate-batching/consumers#v[0-9]+\.[0-9]+\.[0-9]+"
 )
 GIT_SOURCE = re.compile(r'livingproof-sim-mujoco = \{ git = "https://github.com/([^"]+?)\.git"')
 
@@ -133,7 +133,9 @@ def test_self_image_pin_is_never_automerged():
     assert rule["automerge"] is False
     assert rule["schedule"] == ["* * 1 * *"]
     assert "enabled" not in rule
-    assert set(rule) == {"description", "matchPackageNames", "automerge", "schedule"}
+    assert rule["groupSlug"] == "verifier-hallway-self-image"
+    assert rule["groupName"]
+    assert rule["groupSlug"] != "living-proof-labs-internal"
     assert rule["matchPackageNames"] == [SELF_IMAGE]
     assert SELF_IMAGE in (ROOT / ".github/workflows/verify.yml").read_text()
     assert SELF_IMAGE in (ROOT / ".devcontainer/hallway/devcontainer.json").read_text()
