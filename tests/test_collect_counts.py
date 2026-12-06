@@ -23,7 +23,7 @@ PATTERN = "walk-hallway-evaluator-results-*-playground"
 
 def _result(trial: str, evaluator: str = "livingproof-scenario") -> dict:
     return {
-        "format": "livingproof-evaluator-result/1.1.0",
+        "format": "livingproof-evaluator-result/2.0.0",
         "evaluator": {"id": evaluator},
         "inputs": [],
         "scenario": {"trial_id": trial, "steps": []},

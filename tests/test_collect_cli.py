@@ -31,7 +31,7 @@ def _layout(
     results.mkdir(parents=True)
     cited = digest or _digest(CITED)
     document = {
-        "format": "livingproof-evaluator-result/1.1.0",
+        "format": "livingproof-evaluator-result/2.0.0",
         "inputs": [{"role": "thresholds", "uri": "thresholds.json", "sha256": cited}],
         "scenario": {"trial_id": TRIAL, "steps": []},
     }

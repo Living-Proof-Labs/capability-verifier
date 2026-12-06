@@ -31,7 +31,7 @@ def _run(document: dict) -> dict:
 
 def test_fixture_is_the_pr51_shape():
     document = _document()
-    assert document["format"] == "livingproof-evaluator-result/1.2.0"
+    assert document["format"] == "livingproof-evaluator-result/2.0.0"
     assert _run(document)["test_system_status"] == "INCONCLUSIVE"
     assert _run(document)["success"] is False
     assert "percentage" not in _run(document)
