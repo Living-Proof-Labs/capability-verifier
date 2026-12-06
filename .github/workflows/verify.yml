@@ -211,12 +211,12 @@ jobs:
   verifier-image-record:
     # Proves, on a real runner, what scenario.yml's evidence job relies on: a container job
     # started from image:tag@digest can ask the engine which digest its image has. The job
-    # runs in the published hallway image by digest and fails unless the engine reports
+    # runs in the published Living Proof runtime by digest and fails unless the engine reports
     # that digest. The anchor keeps Renovate's container pin and the recorded expectation
     # a single source; do not replace the alias with a second independently mutable pin.
     runs-on: ubuntu-24.04
     container:
-      image: &verifier-test-image ghcr.io/living-proof-labs/capability-verifier-hallway:6.0.0@sha256:3f7542a5644d29c9d32a0626f223861e46180e07495277d648693f0907fa8b4a
+      image: &verifier-test-image ghcr.io/living-proof-labs/livingproof:2.8.7@sha256:b9f22345b82e3cfbd2815e8b4f99f85014f284143bb14833c5c6d40feb1090de
       options: --user root
     env:
       LOCKED_IMAGE: *verifier-test-image
@@ -225,6 +225,12 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Run the installed trial entry points
+        run: |
+          /opt/livingproof/bin/python -I -m capability_verifier.run --help
+          /opt/livingproof/bin/python -I -m livingproof_sim_mujoco.evidence --help
+          /opt/livingproof/bin/python -I -m pip show livingproof-verifier livingproof-sim-mujoco livingproof-capability-report
+          /opt/livingproof/bin/livingproof-capability-report --version
       - name: Record the image digest from the container engine
         env:
           CONTAINER_ID: ${{ job.container.id }}

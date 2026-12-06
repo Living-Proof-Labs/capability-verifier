@@ -35,20 +35,10 @@ on:
           lock commit is present and different, the plan fails.
         type: string
         default: ''
-      verifier-image:
-        description: >-
-          Optional verifier image ref resolved from the release tag:
-          ghcr.io/living-proof-labs/capability-verifier:<semver>@sha256:<64 hex>.
-          Empty keeps the lock. When the lock ref is present and different, the plan fails.
+      livingproof-image:
+        description: Shared Living Proof runtime release, pinned by tag and OCI index digest.
         type: string
-        default: ''
-      reporter-image:
-        description: >-
-          Optional reporter image ref resolved from the release tag:
-          ghcr.io/living-proof-labs/livingproof-capability-report image, tag <semver>, digest sha256:<64 hex>.
-          Empty keeps the lock. When the lock ref is present and different, the plan fails.
-        type: string
-        default: ''
+        required: true
       artifact-prefix:
         description: Prefix for artifact names, unique per call when fanning out
         type: string
@@ -136,13 +126,10 @@ jobs:
       verifier-repository: ${{ steps.lock.outputs.verifier-repository }}
       verifier-commit: ${{ steps.lock.outputs.verifier-commit }}
       verifier-version: ${{ steps.lock.outputs.verifier-version }}
-      reporter-image: ${{ steps.lock.outputs.reporter-image }}
-      verifier-image: ${{ steps.lock.outputs.verifier-image }}
+      livingproof-image: ${{ steps.lock.outputs.livingproof-image }}
+      reporter-version: ${{ steps.lock.outputs.reporter-version }}
       verifier-commit-source: ${{ steps.lock.outputs.verifier-commit-source }}
-      verifier-image-source: ${{ steps.lock.outputs.verifier-image-source }}
-      reporter-image-source: ${{ steps.lock.outputs.reporter-image-source }}
       media-capable: ${{ steps.capability.outputs.media-capable }}
-      bundle-version: ${{ steps.capability.outputs.bundle-version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -214,8 +201,8 @@ jobs:
           ONLY: ${{ inputs.configurations }}
           EVIDENCE_SOURCE: ${{ steps.evidence-inputs.outputs.source || steps.robot-lock.outputs.source }}
           RESOLVED_VERIFIER_COMMIT: ${{ inputs.verifier-commit }}
-          RESOLVED_VERIFIER_IMAGE: ${{ inputs.verifier-image }}
-          RESOLVED_REPORTER_IMAGE: ${{ inputs.reporter-image }}
+          LIVINGPROOF_TRIAL_RUNTIME: "1"
+          LIVINGPROOF_IMAGE: ${{ inputs.livingproof-image }}
         run: |
           # Evaluator pins live on the selected lock. The caller copy keeps the 0.2.0
           # evaluators field. A caller-verification.lock.json committed in the robot
@@ -238,50 +225,28 @@ jobs:
           fi
           echo "scenario: $(jq -r '.scenario // empty' verification.lock.json)"
           echo "world: $(jq -r '.world.id // empty' verification.lock.json)"
-          # Resolved pins are decided by apply_resolved_pins.sh (real jq). Empty inputs
-          # keep the lock. A set input fills an empty field and is written into the lock
-          # before capability and repin. A commit that is not the tag's commit, or an
-          # image semver that is not the lock tag, fails here.
-          apply=${RESOLVED_PINS_SCRIPT:-}
-          if [ -z "$apply" ] && [ -n "${GITHUB_WORKSPACE:-}" ]; then
-            apply=$GITHUB_WORKSPACE/resolved-pin-src/.github/scripts/apply_resolved_pins.sh
-          fi
-          if [ -z "$apply" ] || [ ! -f "$apply" ]; then
+          apply=${RESOLVED_PINS_SCRIPT:-${GITHUB_WORKSPACE}/resolved-pin-src/.github/scripts/apply_resolved_pins.sh}
+          if [ ! -f "$apply" ]; then
             echo "apply_resolved_pins.sh is not available" >&2
             exit 1
           fi
-          resolved_out=$(mktemp)
-          RESOLVED_PIN_FILE=$pin bash "$apply" > "$resolved_out"
-          verifier_commit=
-          verifier_image=
-          reporter_image=
-          verifier_commit_source=
-          verifier_image_source=
-          reporter_image_source=
-          while IFS= read -r line; do
-            case $line in
-              verifier-commit=*) verifier_commit=${line#verifier-commit=} ;;
-              verifier-image=*) verifier_image=${line#verifier-image=} ;;
-              reporter-image=*) reporter_image=${line#reporter-image=} ;;
-              verifier-commit-source=*) verifier_commit_source=${line#verifier-commit-source=} ;;
-              verifier-image-source=*) verifier_image_source=${line#verifier-image-source=} ;;
-              reporter-image-source=*) reporter_image_source=${line#reporter-image-source=} ;;
-            esac
-          done < "$resolved_out"
-          rm -f "$resolved_out"
-          echo "pin source verifier-commit=$verifier_commit_source"
-          echo "pin source verifier-image=$verifier_image_source"
-          echo "pin source reporter-image=$reporter_image_source"
+          runtime="$(dirname "$apply")/trial_runtime.py"
+          image=
+          if [ "${LIVINGPROOF_TRIAL_RUNTIME:-}" = 1 ]; then
+            image="$(python3 "$runtime" image "$LIVINGPROOF_IMAGE")"
+            python3 "$runtime" strip verification.lock.json "$pin"
+          fi
+          resolved="$(RESOLVED_PIN_FILE="$pin" bash "$apply")"
+          verifier_commit="$(sed -n 's/^verifier-commit=//p' <<<"$resolved")"
+          verifier_commit_source="$(sed -n 's/^verifier-commit-source=//p' <<<"$resolved")"
           {
             echo "configurations=$configurations"
             echo "verifier-repository=$(jq -r '.releases.verifier.repository' verification.lock.json)"
             echo "verifier-commit=$verifier_commit"
             echo "verifier-version=$(jq -r '.releases.verifier.tag | ltrimstr("v")' verification.lock.json)"
-            echo "verifier-image=$verifier_image"
-            echo "reporter-image=$reporter_image"
+            echo "reporter-version=$(jq -r '.releases.reporter.tag | ltrimstr("v")' verification.lock.json)"
+            echo "livingproof-image=$image"
             echo "verifier-commit-source=$verifier_commit_source"
-            echo "verifier-image-source=$verifier_image_source"
-            echo "reporter-image-source=$reporter_image_source"
           } >> "$GITHUB_OUTPUT"
       - name: Media and bundle capability from the locks
         # Media needs runner >= 1.6.0 with mcap and reporter >= 1.11.0; robots still on runner
@@ -348,13 +313,10 @@ jobs:
     needs: plan
     runs-on: ubuntu-24.04
     container:
-      # The verifier image from the lock (releases.verifier.image:tag@digest): osmesa, uv and
-      # the locked dependencies pre-synced. A lock without it runs on the runner (empty image).
-      image: ${{ needs.plan.outputs.verifier-image }}
+      image: ${{ needs.plan.outputs.livingproof-image }}
       # The image's user is lpl (uid 1000), but actions/checkout, upload-artifact and
       # download-artifact write the runner-owned workspace (/__w, uid 1001), so run as root.
       options: --user root
-    # A container job's default shell is sh. resolved-pin-source uses bash, and the image has it.
     defaults:
       run:
         shell: bash
@@ -364,6 +326,7 @@ jobs:
       matrix:
         configuration: ${{ fromJSON(needs.plan.outputs.configurations) }}
     env:
+      LIVINGPROOF_TRIAL_RUNTIME: "1"
       CONFIGURATION: ${{ matrix.configuration }}
       MUJOCO_GL: osmesa
       PYOPENGL_PLATFORM: osmesa
@@ -405,56 +368,27 @@ jobs:
         run: |
           sh workflow-src/.github/scripts/write_evidence_inputs.sh . caller "$VERIFICATION_LOCK" workflow-src >> "$GITHUB_OUTPUT"
           rm -rf caller workflow-src
-      - id: resolved-pin-source
-        env:
-          # actionlint's job type omits workflow_repository and workflow_sha.
-          JOB_JSON: ${{ toJson(job) }}
-        run: |
-          set -euo pipefail
-          repository="$(jq -r .workflow_repository <<<"$JOB_JSON")"
-          sha="$(jq -r .workflow_sha <<<"$JOB_JSON")"
-          test -n "$repository"
-          test "$repository" != null
-          test -n "$sha"
-          test "$sha" != null
-          echo "repository=$repository" >> "$GITHUB_OUTPUT"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - name: Resolved pin script
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: ${{ steps.resolved-pin-source.outputs.repository }}
-          ref: ${{ steps.resolved-pin-source.outputs.sha }}
-          path: resolved-pin-src
-          persist-credentials: false
-      - name: Record resolved pins in the evidence lock
-        env:
-          PYTHONPATH: ${{ github.workspace }}/resolved-pin-src/src
-          VERIFIER_COMMIT: ${{ needs.plan.outputs.verifier-commit }}
-          VERIFIER_COMMIT_SOURCE: ${{ needs.plan.outputs.verifier-commit-source }}
-          VERIFIER_IMAGE: ${{ needs.plan.outputs.verifier-image }}
-          VERIFIER_IMAGE_SOURCE: ${{ needs.plan.outputs.verifier-image-source }}
-          REPORTER_IMAGE: ${{ needs.plan.outputs.reporter-image }}
-          REPORTER_IMAGE_SOURCE: ${{ needs.plan.outputs.reporter-image-source }}
-        run: python3 -m capability_verifier.resolved_pins --record verification.lock.json
-      - name: Workflow source for the verifier image record
-        # The recording script comes from the commit of this workflow, not from the image
-        # under test, so an older locked image cannot lack it or change it.
-        if: ${{ needs.plan.outputs.verifier-image != '' }}
+      - name: Workflow source for the trial helpers
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
-          path: image-record-src
-          sparse-checkout: .github/scripts
+          path: trial-workflow
           persist-credentials: false
-      - if: needs.plan.outputs.verifier-image == ''
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libosmesa6
-      - if: needs.plan.outputs.verifier-image == ''
-        run: python3 -m pip install --user uv==0.13.6
-      - name: Setup (locked environment, pinned upstream files)
+      - name: Record the Verifier source commit in the evidence lock
+        env:
+          PYTHONPATH: ${{ github.workspace }}/trial-workflow/src
+          VERIFIER_COMMIT: ${{ needs.plan.outputs.verifier-commit }}
+          VERIFIER_COMMIT_SOURCE: ${{ needs.plan.outputs.verifier-commit-source }}
         run: |
-          uv sync --locked
-          uv run --no-sync python -c "from pathlib import Path; from livingproof_sim_mujoco import pins; print(len(pins.fetch(Path('.'))), 'pinned files verified')"
+          /opt/livingproof/bin/python trial-workflow/.github/scripts/trial_runtime.py strip verification.lock.json
+          /opt/livingproof/bin/python -m capability_verifier.resolved_pins --record verification.lock.json
+      - name: Prepare the checked-out robot adapter
+        run: |
+          /opt/livingproof/bin/python -I trial-workflow/.github/scripts/trial_runtime.py packages verification.lock.json
+          /opt/livingproof/bin/python -I -m pip install --disable-pip-version-check --no-deps .
+          /opt/livingproof/bin/python -I -m pip check
+          /opt/livingproof/bin/python -I -c "from pathlib import Path; from livingproof_sim_mujoco import pins; print(len(pins.fetch(Path('.'))), 'pinned files verified')"
       - name: Robot adapter from pyproject.toml
         id: adapter
         run: |
@@ -470,23 +404,24 @@ jobs:
         # evidence-ending.json. A step whose own shell is killed writes nothing.
         env:
           ADAPTER: ${{ steps.adapter.outputs.ref }}
-        # livingproof-sim-mujoco >= 3.0 requires --lock: it gets the evidence document the
-        # plan wrote (verification.lock.json here). Robots on sim v2.x read that file
-        # themselves and keep the same command as before.
         run: |
           rm -f "${RUNNER_TEMP:-/tmp}/evidence-ending.json"
-          set --
-          if python3 - <<'PY'
+          set +e
+          if [ "${LIVINGPROOF_TRIAL_RUNTIME:-}" = 1 ]; then
+            /opt/livingproof/bin/python -I -m livingproof_sim_mujoco.evidence "$ADAPTER" "$CONFIGURATION" "artifacts/evidence/$CONFIGURATION" --lock verification.lock.json
+          else
+            set --
+            if python3 - <<'PY'
           import sys, tomllib
           packages = {p["name"]: p.get("version", "0") for p in tomllib.load(open("uv.lock", "rb"))["package"]}
           major = packages.get("livingproof-sim-mujoco", "0").split(".")[0]
           sys.exit(0 if major.isdigit() and int(major) >= 3 else 1)
           PY
-          then
-            set -- --lock verification.lock.json
+            then
+              set -- --lock verification.lock.json
+            fi
+            uv run --no-sync python -m livingproof_sim_mujoco.evidence "$ADAPTER" "$CONFIGURATION" "artifacts/evidence/$CONFIGURATION" "$@"
           fi
-          set +e
-          uv run --no-sync python -m livingproof_sim_mujoco.evidence "$ADAPTER" "$CONFIGURATION" "artifacts/evidence/$CONFIGURATION" "$@"
           code=$?
           set -e
           # 128+N is how a shell reports a process killed by signal N (137 KILL, 143 TERM).
@@ -598,15 +533,14 @@ jobs:
         # evidence artifact that Run Integrity downloads (verifier-image.json,
         # livingproof-verifier-image/0.1). A difference or an unreachable engine is recorded,
         # not fatal: the pins check reports it.
-        if: ${{ always() && needs.plan.outputs.verifier-image != '' }}
+        if: always()
         env:
-          LOCKED_IMAGE: ${{ needs.plan.outputs.verifier-image }}
+          LOCKED_IMAGE: ${{ needs.plan.outputs.livingproof-image }}
           CONTAINER_ID: ${{ job.container.id }}
         run: |
-          python3 image-record-src/.github/scripts/record_verifier_image.py \
+          python3 trial-workflow/.github/scripts/record_verifier_image.py \
             --locked "$LOCKED_IMAGE" --container "$CONTAINER_ID" \
             --out "artifacts/evidence/$CONFIGURATION/verifier-image.json"
-          rm -rf image-record-src
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -618,42 +552,61 @@ jobs:
     needs: [plan, evidence]
     runs-on: ubuntu-24.04
     container:
-      # The verifier image from the lock (releases.verifier.image:tag@digest): osmesa, uv and
-      # the locked dependencies pre-synced. A lock without it runs on the runner (empty image).
-      image: ${{ needs.plan.outputs.verifier-image }}
+      image: ${{ needs.plan.outputs.livingproof-image }}
       # The image's user is lpl (uid 1000), but actions/checkout, upload-artifact and
       # download-artifact write the runner-owned workspace (/__w, uid 1001), so run as root.
       options: --user root
     env:
+      LIVINGPROOF_TRIAL_RUNTIME: "1"
       LIVINGPROOF_VERIFIER_VERSION: ${{ needs.plan.outputs.verifier-version }}
     strategy:
       fail-fast: false
       matrix:
         configuration: ${{ fromJSON(needs.plan.outputs.configurations) }}
     steps:
-      - name: Capability verifier at the locked release
+      - name: Workflow source for the trial helpers
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          repository: ${{ needs.plan.outputs.verifier-repository }}
-          ref: ${{ needs.plan.outputs.verifier-commit }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: trial-workflow
           persist-credentials: false
-      - if: needs.plan.outputs.verifier-image == ''
-        run: python3 -m pip install --user uv==0.13.6
-      - run: uv sync --locked
+      - name: Check the shared runtime
+        env:
+          EXPECTED_VERIFIER: ${{ needs.plan.outputs.verifier-version }}
+          EXPECTED_REPORTER: ${{ needs.plan.outputs.reporter-version }}
+        run: |
+          /opt/livingproof/bin/python -I trial-workflow/.github/scripts/trial_runtime.py packages \
+            --verifier "$EXPECTED_VERIFIER" --reporter "$EXPECTED_REPORTER" --out runtime-packages.json
+          if ! command -v git >/dev/null; then
+            echo "The Living Proof runtime needs Git to fetch the pinned scenario catalog and evaluators." >&2
+            exit 1
+          fi
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: ${{ inputs.artifact-prefix }}evidence-${{ matrix.configuration }}
           path: evidence
       - name: Scenario catalog from the declared lock
-        run: uv run --no-sync python tools/fetch_hallway_specs.py --from evidence/manifest.json
+        run: |
+          if [ "${LIVINGPROOF_TRIAL_RUNTIME:-}" = 1 ]; then
+            /opt/livingproof/bin/python -I trial-workflow/tools/fetch_hallway_specs.py --from evidence/manifest.json
+          else
+            uv run --no-sync python tools/fetch_hallway_specs.py --from evidence/manifest.json
+          fi
       - name: Run only declared evaluators
         env:
           EVALUATORS: ${{ inputs.evaluators }}
           SOURCE_COMMIT: ${{ needs.plan.outputs.verifier-commit }}
         run: |
           printf '%s\n' "$EVALUATORS" > evaluators.txt
-          PYTHONPATH=src uv run --no-sync python -m capability_verifier.run evidence/manifest.json verified \
+          set -- evidence/manifest.json verified \
             --report-bundle --evaluators evaluators.txt --specs-root .specs-hallway --worlds-root .worlds
+          if [ "${LIVINGPROOF_TRIAL_RUNTIME:-}" = 1 ]; then
+            /opt/livingproof/bin/python -I -m capability_verifier.run "$@"
+            cp runtime-packages.json verified/
+          else
+            PYTHONPATH=src uv run --no-sync python -m capability_verifier.run "$@"
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -667,13 +620,10 @@ jobs:
     if: inputs.media && needs.plan.outputs.media-capable == 'true'
     runs-on: ubuntu-24.04
     container:
-      # The verifier image from the lock (releases.verifier.image:tag@digest): osmesa, uv and
-      # the locked dependencies pre-synced. A lock without it runs on the runner (empty image).
-      image: ${{ needs.plan.outputs.verifier-image }}
+      image: ${{ needs.plan.outputs.livingproof-image }}
       # The image's user is lpl (uid 1000), but actions/checkout, upload-artifact and
       # download-artifact write the runner-owned workspace (/__w, uid 1001), so run as root.
       options: --user root
-    # A container job's default shell is sh. resolved-pin-source uses bash, and the image has it.
     defaults:
       run:
         shell: bash
@@ -725,45 +675,27 @@ jobs:
         run: |
           sh workflow-src/.github/scripts/write_evidence_inputs.sh . caller "$VERIFICATION_LOCK" workflow-src >> "$GITHUB_OUTPUT"
           rm -rf caller workflow-src
-      - id: resolved-pin-source
-        env:
-          # actionlint's job type omits workflow_repository and workflow_sha.
-          JOB_JSON: ${{ toJson(job) }}
-        run: |
-          set -euo pipefail
-          repository="$(jq -r .workflow_repository <<<"$JOB_JSON")"
-          sha="$(jq -r .workflow_sha <<<"$JOB_JSON")"
-          test -n "$repository"
-          test "$repository" != null
-          test -n "$sha"
-          test "$sha" != null
-          echo "repository=$repository" >> "$GITHUB_OUTPUT"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - name: Resolved pin script
+      - name: Workflow source for the trial helpers
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          repository: ${{ steps.resolved-pin-source.outputs.repository }}
-          ref: ${{ steps.resolved-pin-source.outputs.sha }}
-          path: resolved-pin-src
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: trial-workflow
           persist-credentials: false
-      - name: Record resolved pins in the evidence lock
+      - name: Record the Verifier source commit in the evidence lock
         env:
-          PYTHONPATH: ${{ github.workspace }}/resolved-pin-src/src
+          PYTHONPATH: ${{ github.workspace }}/trial-workflow/src
           VERIFIER_COMMIT: ${{ needs.plan.outputs.verifier-commit }}
           VERIFIER_COMMIT_SOURCE: ${{ needs.plan.outputs.verifier-commit-source }}
-          VERIFIER_IMAGE: ${{ needs.plan.outputs.verifier-image }}
-          VERIFIER_IMAGE_SOURCE: ${{ needs.plan.outputs.verifier-image-source }}
-          REPORTER_IMAGE: ${{ needs.plan.outputs.reporter-image }}
-          REPORTER_IMAGE_SOURCE: ${{ needs.plan.outputs.reporter-image-source }}
-        run: python3 -m capability_verifier.resolved_pins --record verification.lock.json
-      - if: needs.plan.outputs.verifier-image == ''
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libosmesa6
-      - if: needs.plan.outputs.verifier-image == ''
-        run: python3 -m pip install --user uv==0.13.6
-      - name: Setup (locked environment, pinned upstream files)
         run: |
-          uv sync --locked
-          uv run --no-sync python -c "from pathlib import Path; from livingproof_sim_mujoco import pins; print(len(pins.fetch(Path('.'))), 'pinned files verified')"
+          /opt/livingproof/bin/python trial-workflow/.github/scripts/trial_runtime.py strip verification.lock.json
+          /opt/livingproof/bin/python -m capability_verifier.resolved_pins --record verification.lock.json
+      - name: Prepare the checked-out robot adapter
+        run: |
+          /opt/livingproof/bin/python -I trial-workflow/.github/scripts/trial_runtime.py packages verification.lock.json
+          /opt/livingproof/bin/python -I -m pip install --disable-pip-version-check --no-deps .
+          /opt/livingproof/bin/python -I -m pip check
+          /opt/livingproof/bin/python -I -c "from pathlib import Path; from livingproof_sim_mujoco import pins; print(len(pins.fetch(Path('.'))), 'pinned files verified')"
       - name: Robot adapter from pyproject.toml
         id: adapter
         run: |
@@ -784,7 +716,7 @@ jobs:
         env:
           ADAPTER: ${{ steps.adapter.outputs.ref }}
         run: |
-          uv run --no-sync python -m livingproof_sim_mujoco.media "$ADAPTER" "$CONFIGURATION" evidence verified/media-selection.json media
+          /opt/livingproof/bin/python -I -m livingproof_sim_mujoco.media "$ADAPTER" "$CONFIGURATION" evidence verified/media-selection.json media
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os, sys
           doc = json.load(open("media/media.json"))
@@ -926,7 +858,7 @@ jobs:
       matrix:
         configuration: ${{ fromJSON(needs.plan.outputs.configurations) }}
     container:
-      image: ${{ needs.plan.outputs.reporter-image }}
+      image: ${{ needs.plan.outputs.livingproof-image }}
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -942,6 +874,7 @@ jobs:
           livingproof-capability-report --version
           livingproof-capability-report validate verified/bundle/manifest.json
           mkdir -p reports
+          if [ -f verified/runtime-packages.json ]; then cp verified/runtime-packages.json reports/; fi
           if [ -d verified/reports ]; then cp -a verified/reports/. reports/; fi
           set --
           if [ -f links/evidence-links.json ]; then set -- --evidence-links links/evidence-links.json; fi
@@ -978,7 +911,7 @@ jobs:
       contents: read
       pull-requests: write
     container:
-      image: ${{ needs.plan.outputs.reporter-image }}
+      image: ${{ needs.plan.outputs.livingproof-image }}
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:

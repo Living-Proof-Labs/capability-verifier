@@ -266,7 +266,7 @@ def test_the_evidence_job_records_the_image_into_the_artifact_run_integrity_read
     steps = job["steps"]
     names = [s.get("name", "") for s in steps]
     record = next(s for s in steps if "record_verifier_image.py" in s.get("run", ""))
-    source = next(s for s in steps if s.get("with", {}).get("path") == "image-record-src")
+    source = next(s for s in steps if s.get("with", {}).get("path") == "trial-workflow")
     evidence = next(s for s in steps if s.get("name", "").startswith("Evidence (observations"))
     upload = next(s for s in steps if "upload-artifact" in s.get("uses", ""))
     # The script comes from the workflow's own commit, not from the image under test.
@@ -275,16 +275,14 @@ def test_the_evidence_job_records_the_image_into_the_artifact_run_integrity_read
     assert steps.index(source) < steps.index(evidence) < steps.index(record) < steps.index(upload)
     # Recorded even when the evidence step fails, into the directory that is uploaded.
     assert "always()" in record["if"]
-    assert "needs.plan.outputs.verifier-image != ''" in record["if"]
-    assert "needs.plan.outputs.verifier-image != ''" in source["if"]
-    assert record["env"]["LOCKED_IMAGE"] == "${{ needs.plan.outputs.verifier-image }}"
+    assert record["env"]["LOCKED_IMAGE"] == "${{ needs.plan.outputs.livingproof-image }}"
     assert '--out "artifacts/evidence/$CONFIGURATION/verifier-image.json"' in record["run"]
     # The engine is asked about the container the runner reports, not a guess from the hostname.
     assert record["env"]["CONTAINER_ID"] == "${{ job.container.id }}"
     assert '--container "$CONTAINER_ID"' in record["run"]
     assert upload["with"]["path"] == "artifacts/evidence/${{ matrix.configuration }}/"
     assert "always()" in str(upload.get("if"))
-    assert "image-record-src" in record["run"] and "rm -rf" in record["run"]
+    assert "trial-workflow" in record["run"]
     assert names  # steps are named
 
 
@@ -293,7 +291,7 @@ def test_ci_runs_the_script_in_the_real_image_pulled_by_digest():
     job = document["jobs"]["verifier-image-record"]
     reference = job["container"]["image"]
     repository, digest = _script().split_reference(reference)
-    assert repository == IMAGE
+    assert repository == "ghcr.io/living-proof-labs/livingproof"
     assert reference.endswith("@" + digest) and digest != LOCKED
     assert job["env"]["LOCKED_IMAGE"] == reference
     text = "\n".join(step.get("run", "") + json.dumps(step.get("env", {})) for step in job["steps"])
