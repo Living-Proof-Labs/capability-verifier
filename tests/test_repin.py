@@ -124,8 +124,7 @@ def test_shared_runtime_keeps_release_checks_but_does_not_use_the_robot_dev_runn
         return locked_commits(repository, tag)
 
     assert any(
-        "not the locked" in p
-        for p in repin.check(LOCK, project, moved_runner, shared_runtime=True)
+        "not the locked" in p for p in repin.check(LOCK, project, moved_runner, shared_runtime=True)
     )
 
 

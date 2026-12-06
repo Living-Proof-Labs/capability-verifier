@@ -30,7 +30,7 @@ def test_both_reusables_accept_only_one_image_and_all_trial_jobs_use_it():
         hallway["jobs"]["scenario"]["with"]["livingproof-image"]
         == "${{ inputs.livingproof-image }}"
     )
-    for job in ("evidence", "verify", "media", "report", "comment"):
+    for job in ("check", "evidence", "verify", "media", "report", "comment"):
         assert (
             scenario["jobs"][job]["container"]["image"]
             == "${{ needs.plan.outputs.livingproof-image }}"
@@ -40,7 +40,7 @@ def test_both_reusables_accept_only_one_image_and_all_trial_jobs_use_it():
 
 
 def test_image_version_is_independent_of_the_installed_versions():
-    ref = f"ghcr.io/living-proof-labs/livingproof:2.8.7@sha256:{'a' * 64}"
+    ref = f"ghcr.io/living-proof-labs/livingproof:2.9.0-development@sha256:{'a' * 64}"
     assert runtime.image_ref(ref) == ref
     assert runtime.runtime_packages(
         [("verifier", "6.4.22"), ("reporter", "5.1.0")],
@@ -50,12 +50,16 @@ def test_image_version_is_independent_of_the_installed_versions():
 
 @pytest.mark.parametrize("name", ["another/image", "ghcr.io/living-proof-labs/capability-verifier"])
 def test_wrong_registry_name_is_refused(name):
-    with pytest.raises(ValueError, match="Living Proof release tag plus SHA-256 digest"):
-        runtime.image_ref(f"{name}:2.8.7@sha256:{'a' * 64}")
+    with pytest.raises(ValueError, match="Living Proof development tag plus SHA-256 digest"):
+        runtime.image_ref(f"{name}:2.9.0-development@sha256:{'a' * 64}")
 
 
 def test_unpinned_and_empty_images_are_refused():
-    for ref in ("", "ghcr.io/living-proof-labs/livingproof:2.8.7"):
+    for ref in (
+        "",
+        "ghcr.io/living-proof-labs/livingproof:2.9.0-development",
+        f"ghcr.io/living-proof-labs/livingproof:2.9.0@sha256:{'a' * 64}",
+    ):
         with pytest.raises(ValueError):
             runtime.image_ref(ref)
 
@@ -111,7 +115,7 @@ def test_real_workflow_plan_accepts_shared_image_without_touching_the_source_pin
             }
         )
     )
-    ref = f"ghcr.io/living-proof-labs/livingproof:2.8.7@sha256:{'b' * 64}"
+    ref = f"ghcr.io/living-proof-labs/livingproof:2.9.0-development@sha256:{'b' * 64}"
     outputs = definition.sh(
         definition.step((ROOT / ".github/workflows/scenario.yml").read_text(), "Refs from"),
         tmp_path,

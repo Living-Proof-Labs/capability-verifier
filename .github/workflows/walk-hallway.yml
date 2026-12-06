@@ -37,7 +37,7 @@ on:
         type: string
         default: ''
       livingproof-image:
-        description: Shared Living Proof runtime release, pinned by tag and OCI index digest.
+        description: Shared Living Proof development image, pinned by release tag and OCI index digest.
         type: string
         required: true
       artifact-prefix:

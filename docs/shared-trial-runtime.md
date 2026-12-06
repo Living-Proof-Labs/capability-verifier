@@ -3,17 +3,17 @@
 # Shared runtime for reusable trials
 
 `walk-hallway.yml` and `scenario.yml` take one required `livingproof-image`
-input: a published Living Proof release image by tag and OCI index digest.
-The evidence, verification, media, report and comment jobs use it; the
-optional robot repository check still tests the source checkout separately.
+input: a published Living Proof development image by tag and OCI index digest
+(`X.Y.Z-development@sha256:…`). All trial jobs and the optional robot check
+use it. The production runtime image is unchanged and does not need Git or uv.
 
 The image tag is not a package version. The verification lock identifies the
 expected Verifier, simulator and Reporter versions, which must match the
 installed distributions. Verifier runs from the image, not the workflow
 checkout. The workflow still checks the robot revision and builds just that
-adapter without changing the image's Python dependencies. The image must
-provide Git for pinned source fetches, uv for declared evaluator environments,
-and the dependencies required for the selected adapter and recordings. The trial
+adapter without changing the image's Python dependencies. The development image
+provides Git for pinned source fetches and uv for declared evaluator environments.
+The shared Python package set must also cover the adapter and recordings. The trial
 checks the runner installed in the image against its evidence lock, not the
 robot checkout's independent development lock.
 

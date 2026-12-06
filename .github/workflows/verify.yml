@@ -211,12 +211,12 @@ jobs:
   verifier-image-record:
     # Proves, on a real runner, what scenario.yml's evidence job relies on: a container job
     # started from image:tag@digest can ask the engine which digest its image has. The job
-    # runs in the published Living Proof runtime by digest and fails unless the engine reports
-    # that digest. The anchor keeps Renovate's container pin and the recorded expectation
+    # runs in the published Living Proof development image and verifies its observed digest.
+    # The anchor keeps Renovate's container pin and the recorded expectation
     # a single source; do not replace the alias with a second independently mutable pin.
     runs-on: ubuntu-24.04
     container:
-      image: &verifier-test-image ghcr.io/living-proof-labs/livingproof:2.9.0@sha256:ff868fdf098f67fdb49c54c9d690d568229a5ffabee07142ea12015c4cb95cdb
+      image: &verifier-test-image ghcr.io/living-proof-labs/livingproof:2.9.0-development@sha256:4abb426147f39b396f41a4204b747bb1f70a811aeee155b26efa6f21667288ee
       options: --user root
     env:
       LOCKED_IMAGE: *verifier-test-image
@@ -227,6 +227,8 @@ jobs:
           persist-credentials: false
       - name: Run the installed trial entry points
         run: |
+          git --version
+          uv --version
           /opt/livingproof/bin/python -I -m capability_verifier.run --help
           /opt/livingproof/bin/python -I -m livingproof_sim_mujoco.evidence --help
           /opt/livingproof/bin/python -I -m pip show livingproof-verifier livingproof-sim-mujoco livingproof-capability-report
@@ -244,6 +246,21 @@ jobs:
           if record["matches"] is not True:
               raise SystemExit(f"engine digest {record['digest']!r} is not the pinned {record['locked_digest']}: {record.get('unavailable')}")
           PY
+      - name: Grade retained G1 evidence and render it with the installed packages
+        env:
+          UV_PYTHON_DOWNLOADS: "never"
+        run: |
+          LIVINGPROOF_VERIFIER_VERSION="$(/opt/livingproof/bin/python -I -c 'from importlib.metadata import version; print(version("livingproof-verifier"))')"
+          SOURCE_COMMIT="$(/opt/livingproof/bin/python -I -c 'from capability_verifier.repin import resolve; import sys; print(resolve("Living-Proof-Labs/capability-verifier", "v" + sys.argv[1]))' "$LIVINGPROOF_VERIFIER_VERSION")"
+          export SOURCE_COMMIT LIVINGPROOF_VERIFIER_VERSION
+          /opt/livingproof/bin/python -I tools/consumer_smoke.py shared-image-results \
+            --reporter /opt/livingproof/bin/livingproof-capability-report
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: shared-image-consumer-${{ github.run_attempt }}
+          path: shared-image-results/
+          if-no-files-found: error
+          retention-days: 14
   release:
     needs: [verify, report, report-results, documentation, devcontainer, verifier-image-record, real-report-arm64, scenario-e2e-check, wheel-install, functional-python]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

@@ -36,7 +36,7 @@ on:
         type: string
         default: ''
       livingproof-image:
-        description: Shared Living Proof runtime release, pinned by tag and OCI index digest.
+        description: Shared Living Proof development image, pinned by release tag and OCI index digest.
         type: string
         required: true
       artifact-prefix:
@@ -73,19 +73,22 @@ permissions:
   contents: read
 jobs:
   check:
+    needs: plan
     if: inputs.check
     runs-on: ubuntu-24.04
+    container:
+      image: ${{ needs.plan.outputs.livingproof-image }}
+      options: --user root
     env:
       MUJOCO_GL: osmesa
       PYOPENGL_PLATFORM: osmesa
+      UV_PYTHON_DOWNLOADS: "never"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: ${{ inputs.repository || github.repository }}
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libosmesa6
-      - run: python3 -m pip install --user uv==0.13.6
       - name: Setup (locked environment, pinned upstream files)
         run: |
           uv sync --locked
@@ -306,7 +309,7 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ${{ needs.plan.outputs.livingproof-image }}
-      # The image's user is lpl (uid 1000), but actions/checkout, upload-artifact and
+      # The development image's default user is vscode (uid 1000), but actions/checkout, upload-artifact and
       # download-artifact write the runner-owned workspace (/__w, uid 1001), so run as root.
       options: --user root
     defaults:
@@ -545,12 +548,13 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ${{ needs.plan.outputs.livingproof-image }}
-      # The image's user is lpl (uid 1000), but actions/checkout, upload-artifact and
+      # The development image's default user is vscode (uid 1000), but actions/checkout, upload-artifact and
       # download-artifact write the runner-owned workspace (/__w, uid 1001), so run as root.
       options: --user root
     env:
       LIVINGPROOF_TRIAL_RUNTIME: "1"
       LIVINGPROOF_VERIFIER_VERSION: ${{ needs.plan.outputs.verifier-version }}
+      UV_PYTHON_DOWNLOADS: "never"
     strategy:
       fail-fast: false
       matrix:
@@ -572,11 +576,11 @@ jobs:
           /opt/livingproof/bin/python -I trial-workflow/.github/scripts/trial_runtime.py packages \
             --verifier "$EXPECTED_VERIFIER" --reporter "$EXPECTED_REPORTER" --out runtime-packages.json
           if ! command -v git >/dev/null; then
-            echo "The Living Proof runtime needs Git to fetch the pinned scenario catalog and evaluators." >&2
+            echo "The Living Proof development image needs Git to fetch the pinned scenario catalog and evaluators." >&2
             exit 1
           fi
           if [ -n "$EVALUATORS" ] && ! command -v uv >/dev/null; then
-            echo "The Living Proof runtime needs uv to run declared evaluators in isolated environments." >&2
+            echo "The Living Proof development image needs uv to run declared evaluators in isolated environments." >&2
             exit 1
           fi
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -619,7 +623,7 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ${{ needs.plan.outputs.livingproof-image }}
-      # The image's user is lpl (uid 1000), but actions/checkout, upload-artifact and
+      # The development image's default user is vscode (uid 1000), but actions/checkout, upload-artifact and
       # download-artifact write the runner-owned workspace (/__w, uid 1001), so run as root.
       options: --user root
     defaults:
@@ -857,6 +861,7 @@ jobs:
         configuration: ${{ fromJSON(needs.plan.outputs.configurations) }}
     container:
       image: ${{ needs.plan.outputs.livingproof-image }}
+      options: --user root
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -910,6 +915,7 @@ jobs:
       pull-requests: write
     container:
       image: ${{ needs.plan.outputs.livingproof-image }}
+      options: --user root
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:

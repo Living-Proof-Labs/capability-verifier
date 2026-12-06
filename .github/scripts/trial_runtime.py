@@ -10,7 +10,7 @@ from pathlib import Path
 
 IMAGE = re.compile(
     r"ghcr\.io/living-proof-labs/livingproof:"
-    r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)@sha256:[0-9a-f]{64}"
+    r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-development@sha256:[0-9a-f]{64}"
 )
 PACKAGES = {
     "verifier": "livingproof-verifier",
@@ -21,7 +21,9 @@ PACKAGES = {
 
 def image_ref(ref):
     if not IMAGE.fullmatch(ref):
-        raise ValueError("livingproof-image must be a Living Proof release tag plus SHA-256 digest")
+        raise ValueError(
+            "livingproof-image must be a Living Proof development tag plus SHA-256 digest"
+        )
     return ref
 
 
