@@ -41,7 +41,12 @@ JOB_PERMISSIONS = {
     "queue-pypi": {"contents": "read", "actions": "write"},
     "hallway-image-tag": {"packages": "read"},
     "hallway-image-build": {"contents": "read", "packages": "write"},
-    "hallway-image-merge": {"contents": "write", "packages": "write"},
+    "hallway-image-merge": {
+        "contents": "write",
+        "packages": "write",
+        "id-token": "write",
+        "attestations": "write",
+    },
     "hallway-image-verify": {"contents": "read"},
     "hallway-image-pr": {"contents": "read"},
     "scenario-e2e-plan": {"contents": "read"},
