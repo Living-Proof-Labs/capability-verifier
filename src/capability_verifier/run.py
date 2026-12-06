@@ -190,7 +190,7 @@ def write_bundle(manifest: dict, evidence: Path, out: Path, result: dict) -> Non
         raise evaluators.Refusal(
             "bundle producer requires SOURCE_COMMIT and LIVINGPROOF_VERIFIER_VERSION (X.Y.Z or dev)"
         )
-    policy = {"id": "declared-all-required", "version": "1.0.0"}
+    policy = dict(judgments.POLICY)
     by_id = {item["result_id"]: item for item in result["decisions"]}
     rows = []
     directory = out / "bundle"
@@ -247,7 +247,7 @@ def write_bundle(manifest: dict, evidence: Path, out: Path, result: dict) -> Non
     assessment = {
         "format": "livingproof-run-assessment/0.1",
         "policy": policy,
-        "aggregation": {"id": "declared-all-required", "version": "1.0.0"},
+        "aggregation": dict(judgments.POLICY),
         "decisions": [{"result_id": r["id"], **r["decision"]} for r in rows if "decision" in r],
         "runs": [run_record],
     }
@@ -255,7 +255,7 @@ def write_bundle(manifest: dict, evidence: Path, out: Path, result: dict) -> Non
         "schema_version": "1.1.0",
         "producer": {
             "id": "capability-verifier",
-            "version": "0.0.0" if version == "dev" else version,
+            "version": judgments.PLACEHOLDER_VERSION if version == "dev" else version,
             "commit": commit,
         },
         "results": rows,

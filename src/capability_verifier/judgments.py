@@ -3,13 +3,30 @@
 
 from __future__ import annotations
 
+import re
+
 from .evaluators import Record, Refusal
+
+# The policy the bundle names, and whether it makes every step verdict mandatory. A second policy
+# has to say so here before any assessment can be written for it.
+POLICY = {"id": "declared-all-required", "version": "1.0.0"}
+_MANDATORY = {"declared-all-required": True}
+# Bundle 1.1.0 accepts only X.Y.Z as an assessment version. An evaluator declared at a commit
+# reports a prerelease, so the bundle gets this placeholder, as the producer's own unreleased
+# build does, and the real version goes in the assessment's provenance.
+PLACEHOLDER_VERSION = "0.0.0"
+_RELEASED_VERSION = re.compile(r"\d+\.\d+\.\d+")
 
 # The evaluator contract names how an evaluator runs ("agentic"); the assessment calls the same
 # idea an assessor type ("agent"). A step verdict that is not a robot PASS or FAIL cannot be
 # told apart from missing evidence, so it is INSUFFICIENT_EVIDENCE.
 _ASSESSOR_TYPE = {"deterministic": "deterministic", "agentic": "agent"}
-_STEP_STATUS = {"PASS": "PASS", "FAIL": "FAIL"}
+_STEP_STATUS = {
+    "PASS": "PASS",
+    "FAIL": "FAIL",
+    "INCONCLUSIVE": "INSUFFICIENT_EVIDENCE",
+    "NOT_EVALUATED": "INSUFFICIENT_EVIDENCE",
+}
 
 
 def aggregate(
@@ -106,26 +123,41 @@ def _step_assessments(record: Record, document: dict, trial: str, steps: list) -
     kind = _ASSESSOR_TYPE.get(evaluator.get("execution"))
     if kind is None or not evaluator.get("id") or not evaluator.get("version"):
         raise Refusal("grading result's evaluator has no usable id, version and execution")
+    mandatory = _MANDATORY.get(POLICY["id"])
+    if mandatory is None:
+        raise Refusal(f"policy {POLICY['id']} does not say whether a step is mandatory")
+    version = str(evaluator["version"])
+    released = _RELEASED_VERSION.fullmatch(version) is not None
     items = []
     for step in steps:
         if not isinstance(step.get("summary"), str) or not step["summary"]:
             raise Refusal("grading result has a step without a summary")
+        status = _STEP_STATUS.get(step["verdict"])
+        if status is None:
+            raise Refusal(f"grading result has a step verdict {step['verdict']!r} with no status")
+        provenance = {
+            "step": step["id"],
+            "line": record.line,
+            "commit": record.commit,
+            "descriptor_sha256": record.descriptor_sha256,
+        }
+        if not released:
+            provenance["evaluator_version"] = version
+            provenance["note"] = (
+                f"Unreleased evaluator {version} at {record.commit}; "
+                f"{PLACEHOLDER_VERSION} is a placeholder"
+            )
         items.append(
             {
                 "id": f"{trial}/{step['id']}",
                 "evaluator": evaluator["id"],
                 "kind": kind,
-                "version": evaluator["version"],
-                "status": _STEP_STATUS.get(step["verdict"], "INSUFFICIENT_EVIDENCE"),
+                "version": version if released else PLACEHOLDER_VERSION,
+                "status": status,
                 "rationale": step["summary"],
-                "mandatory": True,
+                "mandatory": mandatory,
                 "evidence_ids": [trial],
-                "provenance": {
-                    "step": step["id"],
-                    "line": record.line,
-                    "commit": record.commit,
-                    "descriptor_sha256": record.descriptor_sha256,
-                },
+                "provenance": provenance,
             }
         )
     return items
