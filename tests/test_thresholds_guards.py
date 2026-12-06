@@ -40,7 +40,7 @@ def _collect(tmp_path: Path, results: Path):
 def _write(directory: Path, trial_id: str, uri: str, data: bytes | None, digest: str | None = None):
     directory.mkdir(parents=True, exist_ok=True)
     document = {
-        "format": "livingproof-evaluator-result/1.1.0",
+        "format": "livingproof-evaluator-result/2.0.0",
         "inputs": [
             {
                 "role": "thresholds",

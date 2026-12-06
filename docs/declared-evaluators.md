@@ -20,7 +20,7 @@ exporters. It does not remove or rewrite published releases, reports or evidence
 
 The public contract currently permits at most one robot grader. This change does
 not invent a competing descriptor API or relax that rule. `scenario_provenance`
-and `kind: scenario` remain existing contract field names, not named-evaluator logic.
+remains an existing contract field name, not named-evaluator logic.
 
 ## Deliberate removed surfaces
 

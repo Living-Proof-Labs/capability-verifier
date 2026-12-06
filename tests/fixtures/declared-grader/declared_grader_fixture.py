@@ -30,10 +30,9 @@ def main():
         observation = (a.manifest.parent / trial["path"]).read_bytes()
         ident = f"{manifest['configuration']['name']}-seed-{trial['index']:02d}"
         document = {
-            "format": "livingproof-evaluator-result/1.1.0",
+            "format": "livingproof-evaluator-result/2.0.0",
             "evaluator": {
                 "id": "declared-fixture",
-                "kind": "scenario",
                 "version": a.evaluator_version,
                 "execution": "deterministic",
                 "display_name": "Declared fixture",

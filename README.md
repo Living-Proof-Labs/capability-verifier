@@ -27,6 +27,20 @@ line of `evaluators.txt` selects one immutable evaluator descriptor:
 owner/repository@v1.2.3/livingproof-evaluator.json
 ```
 
+A line may start with `required ` to mark that evaluator as required by this run:
+
+```text
+required owner/repository@v1.2.3/livingproof-evaluator.json
+```
+
+Nothing is required unless a line says so. A required evaluator that writes no result
+refuses the run. An evaluator that is not required and writes no result is recorded as
+not run in the bundle; an evaluator that grades the robot, or writes a `{result_dir}`,
+always refuses the run.
+The marker matters when results are attached with `python -m capability_verifier.evaluators
+run --bundle`. The `capability_verifier.run --evaluators` command below refuses on any missing
+result.
+
 ```sh
 python -m capability_verifier.run evidence/manifest.json output --evaluators evaluators.txt
 ```
@@ -42,9 +56,11 @@ Descriptors and results are validated against the evaluator contract schemas of 
 `livingproof-evaluator` package that Verifier depends on. They are read from the
 installed package, with no download, and a contract upgrade is a bump of that dependency.
 
-The existing result contract calls trial grading results `kind: scenario`. That
-is a contract shape, not an implicit Scenario evaluator. Non-grading run results
-are retained without changing robot grades or inventing a run conclusion.
+The result contract has no evaluator kind. A result is placed by the payload it carries
+(`scenario`, `integrity` or `advisory`), and an evaluator that writes a `{result_dir}` is run
+as a directory of per-trial results. That is a contract shape, not an implicit Scenario
+evaluator. Non-grading run results are retained without changing robot grades or inventing
+a run conclusion.
 
 For a portable bundle, additionally pass `--report-bundle` and set
 `SOURCE_COMMIT` to the installed Verifier source commit and

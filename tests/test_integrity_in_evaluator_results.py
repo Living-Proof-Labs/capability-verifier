@@ -38,11 +38,10 @@ def _integrity(*, ok: bool) -> dict:
         "success": ok,
     }
     return {
-        "format": "livingproof-evaluator-result/1.1.0",
+        "format": "livingproof-evaluator-result/2.0.0",
         "evaluator": {
             "id": ID,
             "version": "1.0.0",
-            "kind": "integrity",
             "execution": "deterministic",
             "display_name": "Run Integrity",
             "publisher": "Living Proof Labs",

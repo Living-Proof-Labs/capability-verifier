@@ -45,7 +45,7 @@ def _placed(bundle: dict) -> dict[str, list[str]]:
             document["evaluator"]["id"]
             for result_id in run["result_ids"]
             for document in by_id[result_id].get("evaluator_results") or []
-            if document.get("evaluator", {}).get("kind") == "integrity"
+            if "integrity" in document
         ]
         for run in bundle["assessment"]["runs"]
     }

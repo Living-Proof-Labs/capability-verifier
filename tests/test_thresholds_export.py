@@ -26,7 +26,7 @@ def _digest(data: bytes) -> str:
 
 def _document(trial_id: str, *, uri: str, digest: str) -> dict:
     return {
-        "format": "livingproof-evaluator-result/1.1.0",
+        "format": "livingproof-evaluator-result/2.0.0",
         "evaluator": {"id": "livingproof-scenario", "version": "1.2.1"},
         "inputs": [
             {"role": "observation", "uri": "trials/trial-01.json", "sha256": "cd" * 32},
@@ -59,7 +59,7 @@ def test_a_valid_thresholds_file_is_copied_into_the_report(tmp_path):
     _write_result(directory, document)
     (directory / "thresholds.json").write_bytes(CITED)
     plain = {
-        "format": "livingproof-evaluator-result/1.1.0",
+        "format": "livingproof-evaluator-result/2.0.0",
         "inputs": [{"role": "observation", "uri": "trials/trial-02.json", "sha256": "ab" * 32}],
         "scenario": {"trial_id": "playground-seed-02", "steps": []},
     }
