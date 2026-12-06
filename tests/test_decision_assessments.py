@@ -14,6 +14,7 @@ import shutil
 import pytest
 from declared_fixture import LINE, ROOT, make_repository, resources
 
+from capability_verifier import judgments
 from capability_verifier.evaluators import Record, Refusal
 from capability_verifier.judgments import aggregate
 from capability_verifier.run import run
@@ -32,7 +33,7 @@ REQUIRED = (
 )
 
 
-def record(steps, execution="deterministic"):
+def record(steps, execution="deterministic", version="2.3.4"):
     return Record(
         line="example/check@v1.0.0/evaluator.json",
         repo="example/check",
@@ -46,7 +47,7 @@ def record(steps, execution="deterministic"):
         evaluator_id="check",
         grading="robot",
         document={
-            "evaluator": {"id": "check", "version": "2.3.4", "execution": execution},
+            "evaluator": {"id": "check", "version": version, "execution": execution},
             "inputs": [
                 {"role": "manifest", "uri": "manifest.json", "sha256": "c" * 64},
                 {"role": "observation", "uri": "trial-1.json", "sha256": "d" * 64},
@@ -60,9 +61,9 @@ def step(name, verdict):
     return {"id": name, "verdict": verdict, "summary": f"{name} said {verdict}"}
 
 
-def run_trial(steps, execution="deterministic"):
+def run_trial(steps, execution="deterministic", version="2.3.4"):
     result = aggregate(
-        {"trial-1": ("trial-1.json", "d" * 64)}, "c" * 64, [record(steps, execution)]
+        {"trial-1": ("trial-1.json", "d" * 64)}, "c" * 64, [record(steps, execution, version)]
     )
     (row,) = result["decisions"]
     return row
@@ -135,17 +136,45 @@ def test_does_not_modify_the_result_document():
     assert item.document == before
 
 
+def test_an_unknown_step_verdict_has_no_status():
+    item = record([step("one", "MAYBE")])
+    with pytest.raises(Refusal, match="no status"):
+        judgments._step_assessments(
+            item, item.document, "trial-1", item.document["scenario"]["steps"]
+        )
+
+
+def test_mandatory_follows_the_policy_the_bundle_names(monkeypatch):
+    assert (
+        run_trial([step("one", "PASS")])["assessments"][0]["mandatory"]
+        is judgments._MANDATORY[judgments.POLICY["id"]]
+    )
+    monkeypatch.setattr(judgments, "POLICY", {"id": "another-policy", "version": "1.0.0"})
+    with pytest.raises(Refusal, match="another-policy"):
+        run_trial([step("one", "PASS")])
+
+
+def test_a_prerelease_evaluator_version_gets_the_placeholder_and_keeps_its_own_in_provenance():
+    (item,) = run_trial([step("one", "PASS")], version="1.12.1-dev.4")["assessments"]
+    assert item["version"] == "0.0.0"
+    assert item["provenance"]["evaluator_version"] == "1.12.1-dev.4"
+    assert "1.12.1-dev.4" in item["provenance"]["note"]
+    assert "0.0.0 is a placeholder" in item["provenance"]["note"]
+
+
+def test_a_released_evaluator_version_passes_through_unchanged():
+    (item,) = run_trial([step("one", "PASS")], version="1.12.0")["assessments"]
+    assert item["version"] == "1.12.0"
+    assert "evaluator_version" not in item["provenance"]
+    assert "note" not in item["provenance"]
+
+
 @pytest.fixture(scope="module")
 def fixture_repository(tmp_path_factory):
     return make_repository(tmp_path_factory.mktemp("declared-package"))
 
 
-@pytest.mark.parametrize("mode", ["PASS", "FAIL"])
-def test_bundle_carries_assessor_types_and_assessments_and_validates(
-    mode, fixture_repository, tmp_path, monkeypatch
-):
-    from livingproof_capability_report import core
-
+def written_bundle(fixture_repository, tmp_path, monkeypatch, mode, **options):
     monkeypatch.setenv("SOURCE_COMMIT", "a" * 40)
     monkeypatch.setenv("LIVINGPROOF_VERIFIER_VERSION", "dev")
     shutil.copytree(EVIDENCE.parent, tmp_path / "evidence")
@@ -155,23 +184,57 @@ def test_bundle_carries_assessor_types_and_assessments_and_validates(
     evidence.write_text(json.dumps(manifest))
     repo, commit = fixture_repository
     out = tmp_path / "out"
-    run(evidence, LINE, out, phase="trial", report_bundle=True, **resources(repo, commit, mode))
-    bundle = json.loads((out / "bundle/manifest.json").read_text())
+    run(
+        evidence,
+        LINE,
+        out,
+        phase="trial",
+        report_bundle=True,
+        **resources(repo, commit, mode, **options),
+    )
+    return json.loads((out / "bundle/manifest.json").read_text())
+
+
+@pytest.mark.parametrize(
+    "mode,status",
+    [("PASS", "PASS"), ("FAIL", "FAIL"), ("INCONCLUSIVE", "INSUFFICIENT_EVIDENCE")],
+)
+def test_bundle_carries_assessor_types_and_assessments_and_validates(
+    mode, status, fixture_repository, tmp_path, monkeypatch
+):
+    from livingproof_capability_report import core
+
+    bundle = written_bundle(fixture_repository, tmp_path, monkeypatch, mode)
     # The reporter's own validator checks the bundle 1.1.0 schema and that every assessment cites
     # evidence the result declares.
     core.validate_bundle(bundle)
     assert bundle["results"]
     for result in bundle["results"]:
-        assert [item["status"] for item in result["assessments"]] == [mode]
+        assert [item["status"] for item in result["assessments"]] == [status]
         for item in result["assessments"]:
             assert set(REQUIRED) <= set(item)
             assert item["evidence_ids"] == [result["id"]]
     decisions = bundle["assessment"]["decisions"]
     assert len(decisions) == len(bundle["results"])
     for decision in decisions:
-        assert decision["status"] == mode
+        assert decision["status"] == status
         assert decision["assessor_types"] == ["deterministic"]
         # failures stay empty until the contract question in #429 is decided.
         assert decision["failures"] == []
     for result in bundle["results"]:
         assert result["original_result"] == {"index": int(result["id"].rsplit("-", 1)[1])}
+
+
+def test_a_prerelease_evaluator_version_still_validates_as_a_bundle(
+    fixture_repository, tmp_path, monkeypatch
+):
+    from livingproof_capability_report import core
+
+    bundle = written_bundle(
+        fixture_repository, tmp_path, monkeypatch, "FAIL", evaluator_version="1.12.1-dev.4"
+    )
+    core.validate_bundle(bundle)
+    for result in bundle["results"]:
+        for item in result["assessments"]:
+            assert item["version"] == "0.0.0"
+            assert item["provenance"]["evaluator_version"] == "1.12.1-dev.4"
