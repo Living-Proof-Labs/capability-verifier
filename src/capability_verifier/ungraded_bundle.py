@@ -13,9 +13,9 @@ file must sit inside the manifest's directory and match its digest.
 
 ``OUT`` receives ``manifest.json`` and ``evidence/``: one result per trial, that trial's
 file as its evidence. Nothing is assessed. There is no decision, no grade and no scenario
-assessment, and ``assessment.decisions`` is empty. The reporter still requires a policy
-and an aggregation, so they are named ``ungraded`` and ``none``. Evaluator results are
-appended afterwards by ``collect.py``. This module names no evaluator (#340).
+assessment, and ``assessment.decisions`` is empty. Nothing grades it, so it names no
+grading policy and no aggregation. Evaluator results are appended afterwards by
+``collect.py``. This module names no evaluator (#340).
 
 The producer is this verifier: ``LIVINGPROOF_VERIFIER_VERSION`` is ``X.Y.Z`` or ``dev``
 (written as ``0.0.0``), and the commit is ``SOURCE_COMMIT`` or this checkout's HEAD.
@@ -39,8 +39,6 @@ from pathlib import Path, PurePosixPath
 FORMATS = ("livingproof-hallway-evidence/2.0.0",)
 BUNDLE_VERSION = "1.1.0"
 ASSESSMENT_FORMAT = "livingproof-run-assessment/0.1"
-POLICY = {"id": "ungraded", "version": "1.0.0"}
-AGGREGATION = {"id": "none", "version": "1.0.0"}
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
 TAG = re.compile(r"^v\d+\.\d+\.\d+$")
@@ -172,8 +170,6 @@ def bundle(recorded: list[dict], who: dict, made_by: dict) -> dict:
         "results": results,
         "assessment": {
             "format": ASSESSMENT_FORMAT,
-            "policy": dict(POLICY),
-            "aggregation": dict(AGGREGATION),
             "decisions": [],
             "runs": [
                 {

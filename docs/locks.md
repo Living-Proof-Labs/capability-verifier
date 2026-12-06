@@ -715,8 +715,8 @@ A recording with no simulator run, such as a placeholder recording, becomes a bu
   with that trial's file as its evidence.
 
 Nothing is assessed. The bundle has no decision, no grade and no scenario assessment, and
-`assessment.decisions` is `[]`. The reporter requires a policy and an aggregation, so they
-are named `ungraded@1.0.0` and `none@1.0.0`. Declared evaluators run afterwards, and
+`assessment.decisions` is `[]`. Nothing grades it, so `assessment` names no grading policy
+and no aggregation. Declared evaluators run afterwards, and
 `collect.py` appends their results. A missing or changed file, an empty trial list, an
 unknown format or an identity that doesn't fit writes nothing and exits 1.
 
