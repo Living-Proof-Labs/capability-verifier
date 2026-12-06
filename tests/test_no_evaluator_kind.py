@@ -180,3 +180,64 @@ def test_a_descriptor_that_still_names_a_kind_is_refused():
             run=_no_branch,
             injected={LINE: json.dumps(_descriptor(kind="integrity")).encode()},
         )
+
+
+def _directory_descriptor(**overrides) -> dict:
+    return _descriptor(
+        id="example-writer",
+        package={"name": "example-writer"},
+        arguments=["{evidence_manifest}", "--out", "{result_dir}"],
+        **overrides,
+    )
+
+
+@pytest.mark.parametrize("directory", [False, True], ids=["result-file", "result-dir"])
+def test_a_scenario_payload_from_an_evaluator_that_does_not_grade_is_not_placed(
+    tmp_path, directory
+):
+    descriptor = _directory_descriptor() if directory else _descriptor(id="example-writer")
+    descriptor["package"] = {"name": "example-writer"}
+    assert descriptor["grading"] == "none"
+    document = _scenario_document("example-writer")
+    document["scenario"]["steps"][0]["verdict"] = "FAIL"
+    if directory:
+        with pytest.raises(Refusal, match="declared evaluator example-writer: failure"):
+            _run(tmp_path, descriptor, document, directory=True)
+        return
+    records, stored = _run(tmp_path, descriptor, document)
+    assert records[0].outcome == "failure"
+    assert "does not grade the robot" in records[0].note
+    assert _trial_results(stored) == []
+    assert "scenario_provenance" not in stored["assessment"]
+    assert list(stored["assessment"]["advisory_not_run"]) == ["example-writer"]
+
+
+def test_a_grading_evaluator_whose_result_has_no_scenario_payload_refuses_the_run(tmp_path):
+    descriptor = _descriptor(
+        id="example-grader", grading="robot", package={"name": "example-grader"}
+    )
+    document = _result(_declared_result(), "example-grader")
+    assert "integrity" in document and "scenario" not in document
+    with pytest.raises(Refusal, match="declared evaluator example-grader: failure.*scenario"):
+        _run(tmp_path, descriptor, document)
+
+
+def test_a_result_dir_writer_that_does_not_grade_and_writes_no_result_refuses_the_run(tmp_path):
+    descriptor = _directory_descriptor()
+    assert descriptor["grading"] == "none"
+    bundle, root = _bundle(tmp_path)
+    manifest = root / "manifest.json"
+    manifest.write_text(json.dumps(bundle), encoding="utf-8")
+    before = manifest.read_bytes()
+    with pytest.raises(Refusal, match="declared evaluator example-writer: failure"):
+        run_lines(
+            LINE + "\n",
+            evidence=tmp_path / "evidence.json",
+            out=tmp_path / "out",
+            bundle=manifest,
+            work=tmp_path / "work",
+            resolve=_resolve,
+            run=_runner("example-writer", {}, directory=True, code=3),
+            injected={LINE: json.dumps(descriptor).encode()},
+        )
+    assert manifest.read_bytes() == before

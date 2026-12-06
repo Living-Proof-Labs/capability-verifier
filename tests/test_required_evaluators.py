@@ -53,11 +53,26 @@ def test_nothing_is_required_unless_a_line_says_so():
 
 
 @pytest.mark.parametrize(
-    "text", ["required", "required\n", f"requiredx {LINE}", f"required: {LINE}"]
+    "text",
+    [
+        "required",
+        "required\n",
+        f"requiredx {LINE}",
+        f"required: {LINE}",
+        f"Required {LINE}",
+        f"REQUIRED {LINE}",
+    ],
 )
 def test_a_marker_without_a_declaration_line_is_refused(text):
     with pytest.raises(Refusal, match="declaration line"):
         parse_lines(text)
+
+
+def test_the_marker_needs_whitespace_after_it():
+    # "required" glued to the owner is an owner named requiredacme, not a marked line.
+    (declaration,) = parse_lines(f"required{LINE}\n")
+    assert declaration.required is False
+    assert declaration.line == f"required{LINE}"
 
 
 @pytest.mark.parametrize("code", [2, 3], ids=["refused", "unlisted-exit-code"])

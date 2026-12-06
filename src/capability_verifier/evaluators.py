@@ -283,6 +283,18 @@ def _accept_result(document: dict, descriptor: dict, schema: dict, registry: Reg
     if evaluator.get("id") != descriptor["id"]:
         raise Refusal(f"result evaluator id {evaluator.get('id')!r} is not {descriptor['id']!r}")
     accept_result_format(descriptor.get("result"), document.get("format"))
+    # The result schema cannot tie a payload to ``grading``, because a result does not carry it.
+    # Only the evaluator that grades the robot puts step verdicts on a trial, and it must.
+    grades = descriptor.get("grading") == "robot"
+    has_scenario = isinstance(document.get("scenario"), dict)
+    if has_scenario and not grades:
+        raise Refusal(
+            f"evaluator {descriptor['id']!r} does not grade the robot, so it writes no scenario"
+        )
+    if grades and not has_scenario:
+        raise Refusal(
+            f"evaluator {descriptor['id']!r} grades the robot, so its result needs a scenario"
+        )
     # The schema cannot require unique trial indexes, or reject 1 and 1.0 as the
     # same index. The loader refuses both. Duplicate object keys are refused by
     # load_object, which is what reads this result.

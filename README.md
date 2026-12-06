@@ -37,6 +37,9 @@ Nothing is required unless a line says so. A required evaluator that writes no r
 refuses the run. An evaluator that is not required and writes no result is recorded as
 not run in the bundle; an evaluator that grades the robot, or writes a `{result_dir}`,
 always refuses the run.
+The marker matters when results are attached with `python -m capability_verifier.evaluators
+run --bundle`. The `capability_verifier.run --evaluators` command below refuses on any missing
+result.
 
 ```sh
 python -m capability_verifier.run evidence/manifest.json output --evaluators evaluators.txt
