@@ -4,6 +4,8 @@
 A line is ``<owner>/<repo>@<ref>/<path>.json``. ``ref`` is a release tag
 ``vMAJOR.MINOR.PATCH`` or a 40-character commit. Tags are peeled. A branch
 of the same name is refused. Blank lines and ``#`` comments are ignored.
+A line may start with ``required `` to mark that evaluator as required by this run:
+if it writes no result, the run is refused. Nothing is required unless a line says so.
 
     python -m capability_verifier.evaluators check --lines FILE
     python -m capability_verifier.evaluators run --lines FILE \\
@@ -44,21 +46,23 @@ LINE = re.compile(
     r"(?P<path>[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*\.json)$"
 )
 _SHA = re.compile(r"[0-9a-f]{40}")
+# A declaration line may start with this word to mark its evaluator as required by the run.
+_REQUIRED = re.compile(r"required[ \t]+")
 _PROVENANCE_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
 _PROVENANCE_TAG = re.compile(r"^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$")
 # Longer names first so {result_dir} is not read as {result}.
 _TOKEN = re.compile(
     r"\{(evidence_manifest|media_dir|result_dir|thresholds|worlds_root|specs_root|world|identity|result)\}"
 )
-_RESULT_FORMAT = re.compile(r"^livingproof-evaluator-result/1\.\d+\.\d+$")
+_RESULT_FORMAT = re.compile(r"^livingproof-evaluator-result/2\.\d+\.\d+$")
 DEFAULT_TIMEOUT = 30 * 60
-# Placement knows these kinds. A descriptor kind outside the map is refused.
-# The scenario placer is assigned after it is defined.
+# Placement is keyed by the payload a result carries. A result with none of them has
+# nothing to place. The scenario placer is assigned after it is defined.
 PLACERS = {
     "integrity": collect._attach_integrity,
     "advisory": collect._attach_advisory,
 }
-SUPPORTED_MAJORS = {1}
+SUPPORTED_MAJORS = {2}
 PHASES = ("trial", "media", "both")
 
 
@@ -87,6 +91,7 @@ class Declaration:
     repo: str
     ref: str
     path: str
+    required: bool = False
 
     @property
     def repository(self) -> str:
@@ -110,7 +115,8 @@ class Record:
     outcome: str
     note: str | None = None
     evaluator_id: str = ""
-    kind: str = ""
+    writes_result_dir: bool = False
+    required: bool = False
     document: dict | None = None
     documents: list[dict] | None = None
     record_provenance: bool = True
@@ -133,7 +139,7 @@ class Record:
 # Appended to a refusal of the evaluators file. The grammar sentence names the
 # expected input; the example and the check command are the next useful move.
 _LINE_HINT = (
-    "Expected <owner>/<repo>@<vX.Y.Z-or-commit>/<path>.json, "
+    "Expected [required ]<owner>/<repo>@<vX.Y.Z-or-commit>/<path>.json, "
     "for example acme/widgets@v1.2.3/evaluator.json. "
     "Next: python -m capability_verifier.evaluators check --lines FILE"
 )
@@ -146,13 +152,17 @@ def parse_lines(text: str) -> list[Declaration]:
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
+        marker = _REQUIRED.match(line)
+        required = marker is not None
+        if marker:
+            line = line[marker.end() :]
         match = LINE.fullmatch(line)
         if match is None or any(part in {".", ".."} for part in match["path"].split("/")):
             raise Refusal(
                 f"{line!r} is not a declaration line "
                 "<owner>/<repo>@<vX.Y.Z-or-commit>/<path>.json. " + _LINE_HINT
             )
-        found.append(Declaration(line=line, **match.groupdict()))
+        found.append(Declaration(line=line, required=required, **match.groupdict()))
     return found
 
 
@@ -253,16 +263,13 @@ def _format_major(value: str) -> int | None:
 
 
 def validate_descriptor(document: dict, schema: dict, registry: Registry) -> None:
-    """Refuse a descriptor the pinned schema rejects, or a kind with no placer."""
+    """Refuse a descriptor the pinned schema rejects."""
     try:
         jsonschema.Draft202012Validator(schema, registry=registry).validate(document)
     except jsonschema.ValidationError as exc:
         raise Refusal(
             f"descriptor does not match the implementation schema: {exc.message}"
         ) from exc
-    kind = document.get("kind")
-    if kind not in PLACERS:
-        raise Refusal(f"unknown kind {kind!r}")
 
 
 def _accept_result(document: dict, descriptor: dict, schema: dict, registry: Registry) -> None:
@@ -275,11 +282,19 @@ def _accept_result(document: dict, descriptor: dict, schema: dict, registry: Reg
         raise Refusal("result has no evaluator object")
     if evaluator.get("id") != descriptor["id"]:
         raise Refusal(f"result evaluator id {evaluator.get('id')!r} is not {descriptor['id']!r}")
-    if evaluator.get("kind") != descriptor["kind"]:
-        raise Refusal(
-            f"result evaluator kind {evaluator.get('kind')!r} is not {descriptor['kind']!r}"
-        )
     accept_result_format(descriptor.get("result"), document.get("format"))
+    # The result schema cannot tie a payload to ``grading``, because a result does not carry it.
+    # Only the evaluator that grades the robot puts step verdicts on a trial, and it must.
+    grades = descriptor.get("grading") == "robot"
+    has_scenario = isinstance(document.get("scenario"), dict)
+    if has_scenario and not grades:
+        raise Refusal(
+            f"evaluator {descriptor['id']!r} does not grade the robot, so it writes no scenario"
+        )
+    if grades and not has_scenario:
+        raise Refusal(
+            f"evaluator {descriptor['id']!r} grades the robot, so its result needs a scenario"
+        )
     # The schema cannot require unique trial indexes, or reject 1 and 1.0 as the
     # same index. The loader refuses both. Duplicate object keys are refused by
     # load_object, which is what reads this result.
@@ -493,8 +508,7 @@ def _cited_advisory_details(document: dict, result_path: Path, report_dir: Path 
     A bad or missing file is a refusal of this evaluator only. The message names
     the file. A good file is copied byte-for-byte when ``report_dir`` is set.
     """
-    evaluator = document.get("evaluator")
-    if not isinstance(evaluator, dict) or evaluator.get("kind") != "advisory":
+    if not collect._is_advisory(document):
         return
     cited = collect._details_citation(document)
     uri = cited.get("uri") if isinstance(cited, dict) else None
@@ -570,6 +584,18 @@ def execute(
     return _finish(base, code, "failure", _last_line(stderr), out)
 
 
+def _writes_result_dir(descriptor: dict) -> bool:
+    """True when the arguments name ``{result_dir}``, a directory of per-trial results.
+
+    The schema makes ``{result}`` and ``{result_dir}`` exclusive: an implementation writes
+    one result file or a directory of them.
+    """
+    return any(
+        isinstance(argument, str) and "{result_dir}" in argument
+        for argument in descriptor["arguments"]
+    )
+
+
 def _record(prepared: Prepared, version: str | None, code: int | None, outcome: str) -> Record:
     declaration = prepared.declaration
     return Record(
@@ -584,9 +610,8 @@ def _record(prepared: Prepared, version: str | None, code: int | None, outcome: 
         outcome=outcome,
         evaluator_id=prepared.document["id"],
         grading=prepared.document["grading"],
-        kind=prepared.document.get("kind")
-        if isinstance(prepared.document.get("kind"), str)
-        else "",
+        writes_result_dir=_writes_result_dir(prepared.document),
+        required=declaration.required,
     )
 
 
@@ -860,7 +885,6 @@ def run_lines(
     resolve=None,
     run=None,
     injected: dict[str, bytes] | None = None,
-    kind: str | None = None,
     phase: str = "both",
     specs_root: Path | None = None,
     worlds_root: Path | None = None,
@@ -868,23 +892,19 @@ def run_lines(
 ) -> list[Record]:
     """Run selected declarations with explicit caller resources, never implicit checks.
 
-    ``kind`` limits execution, but descriptor validation sees the whole list.
     Catalog roots and thresholds are passed unchanged; missing required tokens refuse.
     """
     if phase not in PHASES:
         raise Refusal(f"scenario phase {phase!r} is not trial, media, or both")
-    if kind is not None and kind not in PLACERS:
-        raise Refusal(f"unknown kind {kind!r}")
     fetch = fetch_bytes if fetch is None else fetch
     resolve = resolve_tag if resolve is None else resolve
     run = subprocess.run if run is None else run
     prepared = prepare(text, fetch=fetch, resolve=resolve, run=run, injected=injected)
-    selected = [item for item in prepared if kind is None or item.document.get("kind") == kind]
     out.mkdir(parents=True, exist_ok=True)
     workspace = work or (out / "work")
     records = []
-    for item in selected:
-        if item.document.get("kind") == "scenario":
+    for item in prepared:
+        if _writes_result_dir(item.document):
             records.append(
                 _execute_scenario(
                     item,
@@ -944,7 +964,7 @@ def _scenario_provenance(record: Record) -> dict | None:
     It leaves out the exit code and the outcome, which differ between the trial and the
     media job, so both jobs write the same record.
     """
-    if record.kind != "scenario" or not isinstance(record.installed_version, str):
+    if record.grading != "robot" or not isinstance(record.installed_version, str):
         return None
     payload = record.as_dict()
     payload = {name: payload[name] for name in collect._SCENARIO_PROVENANCE_FIELDS}
@@ -972,45 +992,48 @@ def _advisory_provenance(record: Record) -> dict:
 def _place(bundle_path: Path, records: list[Record]) -> None:
     bundle = load_object(bundle_path.read_text(encoding="utf-8"))
     for record in records:
-        if record.kind == "scenario":
-            if record.outcome != "result" or not record.documents:
-                raise Refusal(
-                    f"declared evaluator {record.evaluator_id}: {record.outcome}: "
-                    f"{record.note or 'no result'}"
-                )
-            # Stored grading results are contract data, not a built-in evaluator.
-            if record.documents:
-                _attach_scenario(bundle, record.documents)
+        documents = record.documents or ([record.document] if record.document is not None else [])
+        # A grading evaluator, one that writes a directory of per-trial results, or one the run
+        # marks required must produce a result: its absence is a refusal, not a recorded gap.
+        strict = record.grading == "robot" or record.writes_result_dir or record.required
+        if strict and (record.outcome != "result" or not documents):
+            raise Refusal(
+                f"declared evaluator {record.evaluator_id}: {record.outcome}: "
+                f"{record.note or 'no result'}"
+            )
+        if record.grading == "robot":
+            _place_documents(bundle, documents)
             provenance = _scenario_provenance(record)
             if provenance is not None:
                 collect._attach_scenario_provenance(bundle, record.evaluator_id, provenance)
             continue
-        if record.kind == "advisory" and record.record_provenance:
+        advisory = any(collect._is_advisory(document) for document in documents)
+        if record.record_provenance and (advisory or not documents):
             collect._attach_advisory_provenance(
                 bundle, record.evaluator_id, _advisory_provenance(record)
             )
-        document = record.document
-        if document is not None:
-            placer = PLACERS.get(record.kind)
-            if placer is None:
-                raise Refusal(f"unknown kind {record.kind!r}")
-            placer(bundle, [document])
+        if documents:
+            _place_documents(bundle, documents)
             continue
         if record.outcome not in {"refused", "failure"}:
             continue
-        if record.kind == "advisory":
-            # note is the last non-empty stderr line the loader kept, if any.
-            collect._attach_advisory_not_run(
-                bundle,
-                record.evaluator_id,
-                record.outcome,
-                record.note or "no result",
-            )
-            continue
-        raise Refusal(
-            f"declared evaluator {record.evaluator_id}: {record.outcome}: {record.note or 'no result'}"
+        # note is the last non-empty stderr line the loader kept, if any.
+        collect._attach_advisory_not_run(
+            bundle,
+            record.evaluator_id,
+            record.outcome,
+            record.note or "no result",
         )
     bundle_path.write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
+
+
+def _place_documents(bundle: dict, documents: list[dict]) -> None:
+    """Place each result by the payload it carries. A result with none has nothing to place."""
+    for document in documents:
+        for payload, placer in PLACERS.items():
+            if isinstance(document.get(payload), dict):
+                placer(bundle, [document])
+                break
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1033,11 +1056,6 @@ def main(argv: list[str] | None = None) -> int:
     run = commands.add_parser("run", help="validate, install, and run")
     run.add_argument("--lines", type=Path, required=True, help="declaration lines")
     run.add_argument("--evidence-manifest", type=Path, required=True)
-    run.add_argument(
-        "--kind",
-        choices=sorted(PLACERS),
-        help="execute only descriptors of this kind; the grading check still sees every line",
-    )
     run.add_argument(
         "--phase",
         choices=PHASES,
@@ -1096,7 +1114,6 @@ def main(argv: list[str] | None = None) -> int:
             report_dir=args.report_dir,
             timeout=args.timeout,
             work=args.work,
-            kind=args.kind,
             phase=args.phase,
             specs_root=args.specs_root,
             worlds_root=args.worlds_root,

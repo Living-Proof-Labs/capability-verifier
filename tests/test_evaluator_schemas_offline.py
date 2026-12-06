@@ -20,16 +20,15 @@ from capability_verifier import evaluators
 from capability_verifier.evaluators import Refusal, prepare
 
 DESCRIPTOR = {
-    "format": "livingproof-evaluator-implementation/1",
+    "format": "livingproof-evaluator-implementation/2",
     "id": "example-integrity",
-    "kind": "integrity",
     "grading": "none",
     "package": {"name": "example-integrity"},
     "runtime": {"python": "3.12"},
     "entrypoint": {"module": "example_integrity"},
     "arguments": ["{evidence_manifest}", "--out", "{result}"],
     "exit_codes": {"0": "result", "2": "refused"},
-    "result": "livingproof-evaluator-result/1.2.0",
+    "result": "livingproof-evaluator-result/2.0.0",
 }
 
 
@@ -74,7 +73,7 @@ def test_a_descriptor_the_installed_schema_rejects_is_refused_offline(offline):
 
 def test_a_result_is_checked_against_the_installed_schema_offline(offline):
     prepared = _prepare(DESCRIPTOR)[0]
-    good = _result("livingproof-evaluator-result/1.2.0")
+    good = _result("livingproof-evaluator-result/2.0.0")
     evaluators._accept_result(good, DESCRIPTOR, prepared.result_schema, prepared.registry)
     bad = {k: v for k, v in good.items() if k != "inputs"}
     with pytest.raises(Refusal, match="evaluator-result schema"):

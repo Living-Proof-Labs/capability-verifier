@@ -54,10 +54,9 @@ def _scenario_documents(bundle_dir):
         evidence = result["evidence"][0]
         documents.append(
             {
-                "format": "livingproof-evaluator-result/1.1.0",
+                "format": "livingproof-evaluator-result/2.0.0",
                 "evaluator": {
                     "id": "livingproof-scenario",
-                    "kind": "scenario",
                     "version": "1.0.0",
                     "display_name": "Scenario",
                     "icon": ICON,
@@ -88,11 +87,10 @@ def _scenario_documents(bundle_dir):
 
 def _health(trial_id):
     return {
-        "format": "livingproof-evaluator-result/1.1.0",
+        "format": "livingproof-evaluator-result/2.0.0",
         "evaluator": {
             "id": "example-health",
             "version": "0.0.0",
-            "kind": "scenario",
             "execution": "deterministic",
             "display_name": "Robot health",
             "publisher": "Example",

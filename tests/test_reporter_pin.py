@@ -20,11 +20,10 @@ def test_a_non_integrity_facts_row_renders_in_a_report_built_from_a_verifier_bun
     bundle = json.loads(manifest.read_text(encoding="utf-8"))
     bundle["assessment"]["advisory_results"] = {
         "example-observation": {
-            "format": "livingproof-evaluator-result/1.3.0",
+            "format": "livingproof-evaluator-result/2.0.0",
             "evaluator": {
                 "id": "example-observation",
                 "version": "0.1.0",
-                "kind": "advisory",
                 "execution": "deterministic",
                 "display_name": "Example observation",
                 "publisher": "Example Publisher",
@@ -116,11 +115,10 @@ def test_facts_rows_survive_the_cli_validate_json_and_html_round_trip(tmp_path):
     bundle = json.loads(manifest.read_text(encoding="utf-8"))
     bundle["assessment"]["advisory_results"] = {
         "example-observation": {
-            "format": "livingproof-evaluator-result/1.3.0",
+            "format": "livingproof-evaluator-result/2.0.0",
             "evaluator": {
                 "id": "example-observation",
                 "version": "0.1.0",
-                "kind": "advisory",
                 "execution": "deterministic",
                 "display_name": "Example observation",
                 "publisher": "Example Publisher",

@@ -5,9 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import subprocess
-import urllib.request
 from pathlib import Path
 
 import pytest
@@ -31,7 +29,6 @@ from capability_verifier.evaluators import (
     resolve_ref,
     run_lines,
 )
-from capability_verifier.repin import resolve as resolve_tag
 
 ROOT = Path(__file__).parents[1]
 COMMIT = "a" * 40
@@ -64,7 +61,14 @@ def _declared_result():
     field = _implementation()["properties"]["result"]
     if "const" in field:
         return field["const"]
-    return "livingproof-evaluator-result/1.2.0"
+    return "livingproof-evaluator-result/2.0.0"
+
+
+def _contract_example(relative: str) -> bytes:
+    """A file of the installed livingproof-evaluator package's contract examples."""
+    import livingproof_evaluator_schema as package
+
+    return (Path(package.__file__).parent / "examples" / relative).read_bytes()
 
 
 def _descriptor(**overrides) -> dict:
@@ -72,7 +76,6 @@ def _descriptor(**overrides) -> dict:
     document = {
         "format": schema["properties"]["format"]["const"],
         "id": "example-integrity",
-        "kind": "integrity",
         "grading": "none",
         "package": {"name": "example-integrity"},
         "runtime": {"python": "3.12"},
@@ -91,7 +94,6 @@ def _result(fmt: str, evaluator_id: str = "example-integrity") -> dict:
         "evaluator": {
             "id": evaluator_id,
             "version": "1.0.0",
-            "kind": "integrity",
             "execution": "deterministic",
             "display_name": "Example",
             "publisher": "Example",
@@ -255,45 +257,17 @@ def test_an_invalid_descriptor_is_refused_before_install():
     assert calls == [] or all(args[0][:2] == ["git", "ls-remote"] for args in calls)
 
 
-def test_an_unknown_kind_is_refused_before_install(tmp_path, monkeypatch):
-    import livingproof_evaluator_schema as package
-
-    schema = _implementation()
-    schema["properties"]["kind"]["enum"] = ["integrity", "other"]
-    root = tmp_path / "schema"
-    shutil.copytree(package.SCHEMA_ROOT, root)
-    (root / "implementation.schema.json").write_text(json.dumps(schema), encoding="utf-8")
-    monkeypatch.setattr(package, "SCHEMA_ROOT", root)
-    document = _descriptor(kind="other")
-    calls = []
-
-    def run(command, **kwargs):
-        calls.append(command)
-        if command[:2] != ["git", "ls-remote"]:
-            raise AssertionError(command)
-        return _no_branch(command, **kwargs)
-
-    with pytest.raises(Refusal, match="unknown kind"):
-        prepare(
-            LINE + "\n",
-            resolve=_resolve,
-            run=run,
-            injected={LINE: json.dumps(document).encode()},
-        )
-    assert all(command[:2] == ["git", "ls-remote"] for command in calls)
-
-
-def test_the_injected_descriptor_declares_result_1_2_0():
+def test_the_injected_descriptor_declares_result_2_0_0():
     raw = (ROOT / "tests/fixtures/evaluators/run-integrity.json").read_bytes()
-    assert json.loads(raw)["result"] == "livingproof-evaluator-result/1.2.0"
+    assert json.loads(raw)["result"] == "livingproof-evaluator-result/2.0.0"
     prepared = _prepare(raw)
-    assert prepared[0].document["result"] == "livingproof-evaluator-result/1.2.0"
+    assert prepared[0].document["result"] == "livingproof-evaluator-result/2.0.0"
 
 
 @pytest.mark.parametrize(
     "document",
     [
-        _descriptor(result="livingproof-evaluator-result/1.2.0\n"),
+        _descriptor(result="livingproof-evaluator-result/2.0.0\n"),
         _descriptor(arguments=["{evidence_manifest}\x00", "--out", "{result}"]),
         _descriptor(arguments=["{evidence_manifest}", "{media_dir}", "--out", "{result}"]),
         _descriptor(
@@ -345,7 +319,6 @@ def test_exit_code_255_is_accepted():
 SCENARIO_WITH_ROOTS = (
     ROOT / "tests" / "fixtures" / "evaluators" / "scenario-with-catalog-roots.json"
 )
-SCENARIO_PR78_COMMIT = "e805f35360cd1560aec48cd18aad3e9546bfc170"
 SCENARIO_WITHOUT_ROOTS = ROOT / "tests" / "fixtures" / "evaluators" / "scenario.json"
 INTEGRITY_DESCRIPTOR = ROOT / "tests" / "fixtures" / "evaluators" / "run-integrity.json"
 ADVISORY_IMPLEMENTATION = (
@@ -362,19 +335,10 @@ def _catalog_conditional(name: str) -> dict:
     return {"if": name, "then": [flag, "{" + name + "}"]}
 
 
-def test_the_catalog_root_descriptor_matches_scenario_pr_78():
-    url = (
-        "https://raw.githubusercontent.com/Living-Proof-Labs/"
-        f"livingproof-evaluator-scenario/{SCENARIO_PR78_COMMIT}/livingproof-evaluator.json"
-    )
-    with urllib.request.urlopen(url, timeout=60) as response:
-        assert response.read() == SCENARIO_WITH_ROOTS.read_bytes()
-
-
 def test_a_descriptor_with_catalog_root_conditionals_is_accepted():
     prepared = _prepare(SCENARIO_WITH_ROOTS.read_bytes())
     document = prepared[0].document
-    assert document["kind"] == "scenario"
+    assert document["grading"] == "robot"
     assert document["arguments"] == _scenario_with_roots()["arguments"]
     assert document["media"]["arguments"] == _scenario_with_roots()["media"]["arguments"]
 
@@ -562,13 +526,8 @@ def test_docs_show_explicit_declarations_and_workflows_select_no_named_evaluator
         assert EVALUATOR_RUN_LINE not in path.read_text(encoding="utf-8"), path
 
 
-def test_evaluator_run_descriptor_matches_the_release():
-    repository = "Living-Proof-Labs/livingproof-evaluator-run"
-    commit = resolve_tag(repository, "v1.9.0")
-    assert commit == "73176b6bf92067d805aaaa52b947cb5817976788"
-    url = f"https://raw.githubusercontent.com/{repository}/{commit}/livingproof-evaluator.json"
-    with urllib.request.urlopen(url, timeout=60) as response:
-        assert response.read() == EVALUATOR_RUN_COPY.read_bytes()
+def test_evaluator_run_descriptor_matches_the_contract_example():
+    assert EVALUATOR_RUN_COPY.read_bytes() == _contract_example("implementation/run-integrity.json")
 
 
 def _plant(venv: Path, name: str, version: str, commit: str) -> None:
@@ -862,25 +821,25 @@ def test_a_duplicate_key_in_the_result_is_a_failure(tmp_path):
 
 
 def test_result_format_must_equal_the_declaration_and_use_a_supported_major():
-    accept_result_format("livingproof-evaluator-result/1.2.0", "livingproof-evaluator-result/1.2.0")
+    accept_result_format("livingproof-evaluator-result/2.0.0", "livingproof-evaluator-result/2.0.0")
     with pytest.raises(Refusal):
         accept_result_format(
-            "livingproof-evaluator-result/1.2.0", "livingproof-evaluator-result/1.1.0"
+            "livingproof-evaluator-result/2.0.0", "livingproof-evaluator-result/2.1.0"
         )
     with pytest.raises(Refusal):
         accept_result_format(
-            "livingproof-evaluator-result/2.0.0", "livingproof-evaluator-result/2.0.0"
+            "livingproof-evaluator-result/1.2.0", "livingproof-evaluator-result/1.2.0"
         )
     with pytest.raises(Refusal):
         accept_result_format(
-            "livingproof-evaluator-result/1.2.0", "livingproof-evaluator-result/2.0.0"
+            "livingproof-evaluator-result/3.0.0", "livingproof-evaluator-result/3.0.0"
         )
 
 
 def test_a_later_minor_than_the_descriptor_is_refused(tmp_path):
-    produced = _result("livingproof-evaluator-result/1.2.0")
+    produced = _result("livingproof-evaluator-result/2.0.0")
     if produced["format"] == _declared_result():
-        produced["format"] = "livingproof-evaluator-result/1.3.0"
+        produced["format"] = "livingproof-evaluator-result/2.1.0"
     records, _calls = _execute(tmp_path, 0, "", json.dumps(produced).encode())
     assert records[0].outcome == "failure"
     assert "not the declared" in records[0].note
@@ -932,28 +891,6 @@ def test_media_is_passed_only_when_media_json_is_present(tmp_path):
     assert "--media" not in launched
 
 
-def test_place_refuses_an_unknown_kind(tmp_path):
-    bundle = tmp_path / "manifest.json"
-    bundle.write_text('{"assessment": {"runs": []}}\n', encoding="utf-8")
-    record = Record(
-        line=LINE,
-        repo="acme/widgets",
-        ref="v1.2.3",
-        commit=COMMIT,
-        descriptor_sha256="ab",
-        package_name="example-integrity",
-        installed_version="1.2.3",
-        exit_code=0,
-        outcome="result",
-        evaluator_id="example-integrity",
-        kind="other",
-        document=_result(_declared_result()),
-    )
-    with pytest.raises(Refusal, match="unknown kind"):
-        _place(bundle, [record])
-    assert "integrity_results" not in json.loads(bundle.read_text())
-
-
 def test_a_result_is_stored_by_id_and_grades_stay(tmp_path):
     bundle, directory = _bundle(tmp_path)
     grades = _robot_grades(bundle)
@@ -980,28 +917,6 @@ def test_a_result_is_stored_by_id_and_grades_stay(tmp_path):
     assert "integrity_not_run" not in stored["assessment"]
 
 
-def test_a_declared_integrity_refusal_preserves_the_bundle_file(tmp_path):
-    bundle, directory = _bundle(tmp_path)
-    manifest = directory / "manifest.json"
-    manifest.write_text(json.dumps(bundle), encoding="utf-8")
-    before = manifest.read_bytes()
-    with pytest.raises(Refusal, match="declared evaluator example-integrity: refused: no trials"):
-        run_lines(
-            LINE + "\n",
-            evidence=tmp_path / "evidence.json",
-            out=tmp_path / "out",
-            bundle=manifest,
-            work=tmp_path / "work",
-            resolve=_resolve,
-            run=_runner(2, "no trials\n", None, []),
-            injected={LINE: json.dumps(_descriptor()).encode()},
-        )
-    assert manifest.read_bytes() == before
-    stored = json.loads(manifest.read_text())
-    assert stored == bundle
-    assert "integrity_not_run" not in stored["assessment"]
-
-
 def test_collect_without_an_integrity_result_stores_no_not_run(tmp_path):
     bundle, _directory = _bundle(tmp_path)
     collect(bundle, tmp_path / "absent")
@@ -1022,9 +937,6 @@ def test_an_explicit_evaluators_list_is_forwarded_and_there_is_no_integrity_job(
 
 
 ADVISORY = ROOT / "tests" / "fixtures" / "advisory" / "battery-thermal"
-NOTES_SHA256 = "672452afe3c3af41a8580455addb04c6e6696ce19e3117e4446a962fb448d7bc"
-RESULT_SHA256 = "b1d66c7c005d471972857c9716377d9303245b1a7ff3394ba2758d509898c3e5"
-IMPLEMENTATION_SHA256 = "146a7ab7b52feba7a2f3985ad294655d34ef74ff55826dd00979451f98e90770"
 # No pre-existing case-insensitive "health" hit under src/capability_verifier.
 _HEALTH_HITS: frozenset[str] = frozenset()
 
@@ -1072,26 +984,13 @@ def _conclusions(bundle):
 
 
 def test_battery_thermal_fixture_matches_the_contract_example():
-    commit = "109f25cbe83ad0f01f6f773737c10e7fb5092dec"
     files = {
-        "result.json": (
-            RESULT_SHA256,
-            f"https://raw.githubusercontent.com/Living-Proof-Labs/livingproof-evaluator/{commit}/examples/advisory/battery-thermal/result.json",
-        ),
-        "notes.txt": (
-            NOTES_SHA256,
-            f"https://raw.githubusercontent.com/Living-Proof-Labs/livingproof-evaluator/{commit}/examples/advisory/battery-thermal/notes.txt",
-        ),
-        "implementation.json": (
-            IMPLEMENTATION_SHA256,
-            f"https://raw.githubusercontent.com/Living-Proof-Labs/livingproof-evaluator/{commit}/examples/implementation/battery-thermal.json",
-        ),
+        "result.json": "advisory/battery-thermal/result.json",
+        "notes.txt": "advisory/battery-thermal/notes.txt",
+        "implementation.json": "implementation/battery-thermal.json",
     }
-    for name, (digest, url) in files.items():
-        data = (ADVISORY / name).read_bytes()
-        assert hashlib.sha256(data).hexdigest() == digest
-        with urllib.request.urlopen(url, timeout=60) as response:
-            assert response.read() == data, name
+    for name, example in files.items():
+        assert (ADVISORY / name).read_bytes() == _contract_example(example), name
 
 
 def test_source_does_not_name_health():
@@ -1126,7 +1025,6 @@ def test_an_advisory_result_is_stored_by_id_and_leaves_grade_and_integrity(tmp_p
     placed = stored["assessment"]["advisory_results"]["battery-thermal"]
     assert isinstance(placed, dict)
     assert placed["evaluator"]["id"] == "battery-thermal"
-    assert placed["evaluator"]["kind"] == "advisory"
     assert placed["advisory"]["summary"]
     assert "advisory_not_run" not in stored["assessment"]
     provenance = stored["assessment"]["advisory_provenance"]["battery-thermal"]
@@ -1219,7 +1117,7 @@ def test_a_whole_number_float_repeats_an_advisory_trial_index(tmp_path):
 def test_a_duplicate_key_in_an_advisory_result_is_refused(tmp_path):
     raw = (ADVISORY / "result.json").read_bytes()
     duplicated = raw.replace(
-        b'"format":', b'"format": "livingproof-evaluator-result/1.3.0", "format":', 1
+        b'"format":', b'"format": "livingproof-evaluator-result/2.1.0", "format":', 1
     )
     records = _run_advisory(tmp_path, 0, "", duplicated)
     assert records[0].outcome == "failure"
@@ -1247,7 +1145,6 @@ def _advisory_record(**overrides) -> Record:
         "exit_code": 0,
         "outcome": "result",
         "evaluator_id": "pack-temperature",
-        "kind": "advisory",
     }
     fields.update(overrides)
     return Record(**fields)

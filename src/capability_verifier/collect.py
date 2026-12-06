@@ -1,18 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """Append evaluator result documents onto a bundle.
 
-Each file whose ``format`` is ``livingproof-evaluator-result/1.*`` is appended
+Each file whose ``format`` is ``livingproof-evaluator-result/2.*`` is appended
 whole to the trial named by ``scenario.trial_id``. Documents are not merged
 with each other. The report groups them by ``evaluator.id``.
 
-A result whose ``evaluator.kind`` is ``integrity`` is run-level. It is appended
+A result that carries an ``integrity`` payload is run-level. It is appended
 once to the ``evaluator_results`` list of the first trial result of the
 assessment run whose ``run_id`` is its ``integrity.run.id``, the same list every
 other evaluator's results are in (#329). A result whose run id names no
 assessment run attaches to no run. More than one integrity evaluator per run is kept. Collection preserves the evaluator's status as data without changing any
 robot grade or run conclusion.
 
-A result whose ``evaluator.kind`` is ``advisory`` is stored at
+A result that carries an ``advisory`` payload is stored at
 ``assessment.advisory_results[<evaluator.id>]``. The value is that result
 document. Advisory results never grade, and they never change
 integrity results or any run conclusion. The loader
@@ -61,7 +61,7 @@ import re
 import sys
 from pathlib import Path, PurePosixPath
 
-RESULT_FORMAT = re.compile(r"^livingproof-evaluator-result/1\.\d+\.\d+$")
+RESULT_FORMAT = re.compile(r"^livingproof-evaluator-result/2\.\d+\.\d+$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 SCENARIO_PROVENANCE_FORMAT = "livingproof-scenario-provenance/1.0.0"
 _SCENARIO_PROVENANCE_FAMILY = "livingproof-scenario-provenance/"
@@ -451,14 +451,12 @@ def _write_thresholds(report_dir: Path, exports: dict[str, bytes]) -> None:
 
 
 def _is_integrity(document: dict) -> bool:
-    # Contract kind determines placement only; it never determines a judgment.
-    evaluator = document.get("evaluator")
-    return isinstance(evaluator, dict) and evaluator.get("kind") == "integrity"
+    # The payload a result carries determines placement only; it never determines a judgment.
+    return isinstance(document.get("integrity"), dict)
 
 
 def _is_advisory(document: dict) -> bool:
-    evaluator = document.get("evaluator")
-    return isinstance(evaluator, dict) and evaluator.get("kind") == "advisory"
+    return isinstance(document.get("advisory"), dict)
 
 
 def _whole_index(value: object) -> int | None:

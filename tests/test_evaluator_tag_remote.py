@@ -6,9 +6,10 @@ import re
 import subprocess
 
 import pytest
-from test_evaluators_job import LINE
 
 from capability_verifier.evaluators import parse_lines, resolve_ref
+
+LINE = "Living-Proof-Labs/livingproof-evaluator-run@v1.9.0/livingproof-evaluator.json"
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("LIVINGPROOF_NETWORK") != "1",

@@ -109,7 +109,7 @@ def test_bundle_writer_collects_actual_trial_result_without_assigning_a_grade(
     results = args[2] / "evaluators/example-observer"
     results.mkdir(parents=True)
     document = {
-        "format": "livingproof-evaluator-result/1.1.0",
+        "format": "livingproof-evaluator-result/2.0.0",
         "evaluator": {"id": "example-observer", "version": "1.0.0"},
         "inputs": [],
         "scenario": {"trial_id": "stock-seed-01", "steps": []},

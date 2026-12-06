@@ -38,9 +38,8 @@ def make_repository(work):
 
 def resources(repo, commit, mode="PASS", dependency_error=False, evaluator_version=None):
     descriptor = {
-        "format": "livingproof-evaluator-implementation/1",
+        "format": "livingproof-evaluator-implementation/2",
         "id": "declared-fixture",
-        "kind": "scenario",
         "grading": "robot",
         "package": {"name": "declared-grader-fixture"},
         "runtime": {"python": "3.12"},
@@ -53,7 +52,7 @@ def resources(repo, commit, mode="PASS", dependency_error=False, evaluator_versi
             *(["--evaluator-version", evaluator_version] if evaluator_version else []),
         ],
         "exit_codes": {"0": "result", "2": "refused"},
-        "result": "livingproof-evaluator-result/1.1.0",
+        "result": "livingproof-evaluator-result/2.0.0",
     }
 
     def resolve(repository, tag):

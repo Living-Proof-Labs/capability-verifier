@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
 dependencies = [
-    "livingproof-evaluator>=1.17.0",
+    "livingproof-evaluator>=2.0.0",
     "livingproof-sim-mujoco>=3.10.19",
     "pyyaml>=6.0.4",
     "jsonschema>=4.26.0",
