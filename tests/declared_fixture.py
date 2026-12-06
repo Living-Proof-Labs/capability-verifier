@@ -36,7 +36,7 @@ def make_repository(work):
     return repo, commit
 
 
-def resources(repo, commit, mode="PASS", dependency_error=False):
+def resources(repo, commit, mode="PASS", dependency_error=False, evaluator_version=None):
     descriptor = {
         "format": "livingproof-evaluator-implementation/1",
         "id": "declared-fixture",
@@ -45,7 +45,13 @@ def resources(repo, commit, mode="PASS", dependency_error=False):
         "package": {"name": "declared-grader-fixture"},
         "runtime": {"python": "3.12"},
         "entrypoint": {"module": "declared_grader_fixture"},
-        "arguments": ["{evidence_manifest}", "{result_dir}", "--mode", mode],
+        "arguments": [
+            "{evidence_manifest}",
+            "{result_dir}",
+            "--mode",
+            mode,
+            *(["--evaluator-version", evaluator_version] if evaluator_version else []),
+        ],
         "exit_codes": {"0": "result", "2": "refused"},
         "result": "livingproof-evaluator-result/1.1.0",
     }

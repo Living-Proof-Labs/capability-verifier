@@ -12,9 +12,10 @@ def main():
     p.add_argument("out", type=Path)
     p.add_argument(
         "--mode",
-        choices=["PASS", "FAIL", "missing", "refused", "error", "wrong-reference"],
+        choices=["PASS", "FAIL", "INCONCLUSIVE", "missing", "refused", "error", "wrong-reference"],
         default="PASS",
     )
+    p.add_argument("--evaluator-version", default="1.0.0")
     a = p.parse_args()
     if a.mode == "refused":
         return 2
@@ -33,7 +34,7 @@ def main():
             "evaluator": {
                 "id": "declared-fixture",
                 "kind": "scenario",
-                "version": "1.0.0",
+                "version": a.evaluator_version,
                 "execution": "deterministic",
                 "display_name": "Declared fixture",
                 "publisher": "Test fixture",
