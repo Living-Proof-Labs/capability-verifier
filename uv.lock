@@ -256,12 +256,8 @@ wheels = [
 
 [[package]]
 name = "livingproof-evaluator"
-version = "1.17.19"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/37/89/c055150296f4ef325f07c9c4994e5fcb33bf2242bf8b60f9861f6b243f54/livingproof_evaluator-1.17.19.tar.gz", hash = "sha256:7e3ba688ed3becede7cee04c1ee361dca84fb9803527400493799b816e4d7d7f", size = 301783, upload-time = "2026-12-06T03:11:03.39Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/31/42/376c1647a00c54a1cbd87cad093eff225f846c97b1f6cb3501b5dd5801d0/livingproof_evaluator-1.17.19-py3-none-any.whl", hash = "sha256:0e00437ee7fcc26887345b41932c6ed7fe6cb874deb7112f98790fce88d6b0a2", size = 214985, upload-time = "2026-12-06T03:11:02.196Z" },
-]
+version = "1.17.5.dev3"
+source = { git = "https://github.com/Living-Proof-Labs/livingproof-evaluator?rev=13cadfcea02380b6264799777ddd043a6a8c708c#13cadfcea02380b6264799777ddd043a6a8c708c" }
 
 [[package]]
 name = "livingproof-scenario-parameters"
@@ -314,7 +310,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "jsonschema", specifier = ">=4.26.0" },
-    { name = "livingproof-evaluator", specifier = ">=1.17.0" },
+    { name = "livingproof-evaluator", git = "https://github.com/Living-Proof-Labs/livingproof-evaluator?rev=13cadfcea02380b6264799777ddd043a6a8c708c" },
     { name = "livingproof-sim-mujoco", specifier = ">=3.10.19" },
     { name = "pyyaml", specifier = ">=6.0.4" },
 ]
