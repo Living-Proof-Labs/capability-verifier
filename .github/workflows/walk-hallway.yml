@@ -54,10 +54,6 @@ on:
         description: Prefix for artifact names, unique per call when fanning out
         type: string
         default: ''
-      comment:
-        description: Post or update the PR comment (same-repository pull requests only)
-        type: boolean
-        default: true
       check:
         description: Run lint, profile validation and the robot repository's tests
         type: boolean
@@ -101,7 +97,6 @@ jobs:
   scenario:
     permissions:
       contents: read
-      pull-requests: write
     uses: $/.github/workflows/scenario.yml
     with:
       repository: ${{ inputs.repository }}
@@ -112,7 +107,6 @@ jobs:
       verifier-image: ${{ inputs.verifier-image }}
       reporter-image: ${{ inputs.reporter-image }}
       artifact-prefix: ${{ inputs.artifact-prefix }}
-      comment: ${{ inputs.comment }}
       check: ${{ inputs.check }}
       media: ${{ inputs.media }}
       evaluators: ${{ inputs.evaluators }}
