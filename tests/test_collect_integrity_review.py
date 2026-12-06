@@ -32,7 +32,7 @@ def _strip_integrity(bundle: dict) -> dict:
         entries = [
             document
             for document in result.get("evaluator_results") or []
-            if document.get("evaluator", {}).get("kind") != "integrity"
+            if "integrity" not in document
         ]
         if entries:
             result["evaluator_results"] = entries
@@ -88,8 +88,8 @@ def test_integrity_result_does_not_hide_unappended_trial_results(tmp_path):
     (stray / "other-trial.json").write_text(
         json.dumps(
             {
-                "format": "livingproof-evaluator-result/1.1.0",
-                "evaluator": {"id": "livingproof-scenario", "kind": "scenario"},
+                "format": "livingproof-evaluator-result/2.0.0",
+                "evaluator": {"id": "livingproof-scenario"},
                 "scenario": {"trial_id": "not-in-this-bundle"},
             }
         )

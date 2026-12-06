@@ -46,3 +46,9 @@ where = ["src"]
 [tool.setuptools.package-data]
 capability_verifier = ["*.json"]
 
+
+# TEMPORARY (#313): proves the verifier against evaluator PR 150's head before 2.0.0 is released.
+# MUST NOT MERGE with this reference in. Step 4 deletes this block and raises the floor to
+# livingproof-evaluator>=2.0.0.
+[tool.uv.sources]
+livingproof-evaluator = { git = "https://github.com/Living-Proof-Labs/livingproof-evaluator", rev = "42b6eeefa2082f1819a9c26c5dbac48dd0bd46c7" }

@@ -48,8 +48,7 @@ def _run(calls: list):
             _plant(Path(command[4]), "livingproof-evaluator-scenario", "1.2.3", COMMIT)
         if "--out" in command:
             result_dir = Path(command[command.index("--out") + 1])
-            document = _validated_result("livingproof-evaluator-result/1.1.0", EVALUATOR)
-            document["evaluator"]["kind"] = "scenario"
+            document = _validated_result("livingproof-evaluator-result/2.0.0", EVALUATOR)
             del document["integrity"]
             document["scenario"] = {
                 "trial_id": "playground-seed-01",
@@ -77,7 +76,6 @@ def _loader(tmp_path, phase="trial", world=False, line=LINE, **extra):
         out=out,
         work=tmp_path / "work",
         phase=phase,
-        kind="scenario",
         thresholds=thresholds,
         resolve=_resolve,
         run=_run([]),
@@ -348,7 +346,6 @@ def test_a_repo_starting_with_dot_underscore_or_hyphen_is_refused_before_the_tri
             out=tmp_path / "out",
             work=tmp_path / "work",
             phase="trial",
-            kind="scenario",
             fetch=fetch,
             run=run,
         )

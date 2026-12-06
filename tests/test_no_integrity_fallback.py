@@ -76,7 +76,7 @@ def test_collecting_files_does_not_invent_an_integrity_card(tmp_path, monkeypatc
     (scenario / "trial-01.json").write_text(
         json.dumps(
             {
-                "format": "livingproof-evaluator-result/1.1.0",
+                "format": "livingproof-evaluator-result/2.0.0",
                 "scenario": {"trial_id": "trial-01"},
             }
         )

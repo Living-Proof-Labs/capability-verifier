@@ -1,7 +1,6 @@
 {
-  "format": "livingproof-evaluator-implementation/1",
+  "format": "livingproof-evaluator-implementation/2",
   "id": "livingproof-scenario",
-  "kind": "scenario",
   "grading": "robot",
   "package": {"name": "livingproof-evaluator-scenario"},
   "runtime": {"python": "3.12"},
@@ -26,5 +25,5 @@
     ]
   },
   "exit_codes": {"0": "result", "1": "refused"},
-  "result": "livingproof-evaluator-result/1.1.0"
+  "result": "livingproof-evaluator-result/2.0.0"
 }

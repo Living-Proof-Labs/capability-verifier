@@ -42,11 +42,10 @@ def _integrity(
     if not ok:
         run["conclusion"] = "INCONCLUSIVE"
     return {
-        "format": "livingproof-evaluator-result/1.1.0",
+        "format": "livingproof-evaluator-result/2.0.0",
         "evaluator": {
             "id": evaluator_id,
             "version": "1.0.0",
-            "kind": "integrity",
             "execution": "deterministic",
             "display_name": display_name,
             "publisher": "Living Proof Labs",
@@ -80,7 +79,7 @@ def stored_by_id(bundle: dict) -> dict:
     found = {}
     for result in bundle["results"]:
         for document in result.get("evaluator_results") or []:
-            if document.get("evaluator", {}).get("kind") == "integrity":
+            if "integrity" in document:
                 found[document["evaluator"]["id"]] = document
     return found
 

@@ -1,9 +1,8 @@
 {
-  "format": "livingproof-evaluator-result/1.3.0",
+  "format": "livingproof-evaluator-result/2.0.0",
   "evaluator": {
     "id": "battery-thermal",
     "version": "0.1.0",
-    "kind": "advisory",
     "execution": "deterministic",
     "display_name": "Battery thermal",
     "publisher": "Living Proof Labs",

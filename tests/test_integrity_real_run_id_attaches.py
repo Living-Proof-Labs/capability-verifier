@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
 from pathlib import Path
 
 import pytest
@@ -27,30 +26,36 @@ def _load(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _current_format(document: dict) -> dict:
+    """The recorded result in the contract's current format: no evaluator kind, result/2."""
+    current = copy.deepcopy(document)
+    del current["evaluator"]["kind"]
+    current["format"] = "livingproof-evaluator-result/2.0.0"
+    return current
+
+
 def _integrity_on(result: dict) -> list[str]:
     return [
         document["evaluator"]["id"]
         for document in result.get("evaluator_results") or []
-        if document.get("evaluator", {}).get("kind") == "integrity"
+        if "integrity" in document
     ]
 
 
 @pytest.mark.parametrize("how", ["collected", "declared"])
 def test_a_real_run_integrity_result_lands_on_its_run(how, tmp_path):
     bundle = _load(REAL / "verified" / "bundle" / "manifest.json")
-    document = _load(RESULT)
+    document = _current_format(_load(RESULT))
     (run,) = bundle["assessment"]["runs"]
     assert document["integrity"]["run"]["id"] == run["run_id"]
     for result in bundle["results"]:
         result["evaluator_results"] = [
-            entry
-            for entry in result.get("evaluator_results") or []
-            if entry.get("evaluator", {}).get("kind") != "integrity"
+            entry for entry in result.get("evaluator_results") or [] if "integrity" not in entry
         ]
     if how == "collected":
         downloads = tmp_path / "downloads" / "evaluator-results-livingproof-run-integrity"
         downloads.mkdir(parents=True)
-        shutil.copy(RESULT, downloads / "result.json")
+        (downloads / "result.json").write_text(json.dumps(document), encoding="utf-8")
         collect(bundle, tmp_path / "downloads")
     else:
         evaluators.PLACERS["integrity"](bundle, [copy.deepcopy(document)])
