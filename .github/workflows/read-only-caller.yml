@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+# A caller that grants only contents: read calls walk-hallway.yml and scenario.yml (#443).
+# GitHub refuses the whole run before any job starts when a called workflow's job asks for
+# a permission its caller did not grant, even a job its `if:` would skip. So a green run
+# here shows that neither workflow asks for a write permission.
+# The lock is verification-reports-action's one-trial G1 smoke lock (livingproof-unitree-g1
+# v2.3.34, capability-verifier v6.5.0); the pins below are that release's resolved refs.
+name: Read-only caller
+on:
+  pull_request:
+    paths:
+      - .github/workflows/read-only-caller.yml
+      - .github/workflows/scenario.yml
+      - .github/workflows/walk-hallway.yml
+      - tests/fixtures/read-only-caller/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/read-only-caller.yml
+      - .github/workflows/scenario.yml
+      - .github/workflows/walk-hallway.yml
+      - tests/fixtures/read-only-caller/**
+permissions:
+  contents: read
+jobs:
+  walk-hallway:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/walk-hallway.yml
+    with:
+      repository: Living-Proof-Labs/livingproof-unitree-g1
+      ref: d554c8243a12849dc7fe8acc1921bb3d4e5239a7
+      verification-lock: tests/fixtures/read-only-caller/unitree-g1-stock-mujoco-hallway.lock.json
+      verifier-commit: 1fb227ea0210b1f187f91bc26e7b9feb843a68a4
+      verifier-image: ghcr.io/living-proof-labs/capability-verifier:6.5.0@sha256:c5c5e29c7088c474ffd05fed9e2b95d635ad7a5784ea3fbfbd6089853f90bfa2
+      reporter-image: ghcr.io/living-proof-labs/livingproof-capability-report:5.0.58@sha256:8d9dd377f793df26a2794cb5c128c00d268a5bc1fafac9b2d9d82e0ecfe8b0e9
+      artifact-prefix: walk-hallway-
+      check: false
+      media: false
+  scenario:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/scenario.yml
+    with:
+      repository: Living-Proof-Labs/livingproof-unitree-g1
+      ref: d554c8243a12849dc7fe8acc1921bb3d4e5239a7
+      verification-lock: tests/fixtures/read-only-caller/unitree-g1-stock-mujoco-hallway.lock.json
+      verifier-commit: 1fb227ea0210b1f187f91bc26e7b9feb843a68a4
+      verifier-image: ghcr.io/living-proof-labs/capability-verifier:6.5.0@sha256:c5c5e29c7088c474ffd05fed9e2b95d635ad7a5784ea3fbfbd6089853f90bfa2
+      reporter-image: ghcr.io/living-proof-labs/livingproof-capability-report:5.0.58@sha256:8d9dd377f793df26a2794cb5c128c00d268a5bc1fafac9b2d9d82e0ecfe8b0e9
+      artifact-prefix: scenario-
+      check: false
+      media: false

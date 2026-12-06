@@ -53,10 +53,6 @@ on:
         description: Prefix for artifact names, unique per call when fanning out
         type: string
         default: ''
-      comment:
-        description: Post or update the PR comment (same-repository pull requests only)
-        type: boolean
-        default: true
       check:
         description: Run lint, profile validation and the robot repository's tests
         type: boolean
@@ -964,29 +960,3 @@ jobs:
           if-no-files-found: error
       - name: Capability report in job summary
         run: cat reports/report.md >> "$GITHUB_STEP_SUMMARY"
-  comment:
-    # One PR comment for every configuration: the reporter renders and posts it (image
-    # `comment` subcommand, reporter >= 1.10.0), updated in place under its hidden marker.
-    needs: [plan, report]
-    # Runs whatever media did (failed, skipped or disabled): only the report gates it.
-    if: >-
-      always() && needs.report.result == 'success' && inputs.comment && github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      (inputs.repository == '' || inputs.repository == github.repository)
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      pull-requests: write
-    container:
-      image: ${{ needs.plan.outputs.reporter-image }}
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          pattern: ${{ inputs.artifact-prefix }}capability-report-*
-          path: reports
-      - name: Post or update the capability-report comment
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-        run: livingproof-capability-report comment --repo "$REPO" --pr "$PR" reports/*/report.md
