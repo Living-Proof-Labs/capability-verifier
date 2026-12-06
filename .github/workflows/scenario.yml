@@ -293,22 +293,14 @@ jobs:
               )
           print("bundle-version=1.1.0")
           PY
-      - name: Capability verifier at the locked release (for repin)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: ${{ steps.lock.outputs.verifier-repository }}
-          ref: ${{ steps.lock.outputs.verifier-commit }}
-          path: verifier
-          persist-credentials: false
       - name: Every ref is a released tag
         env:
           EVIDENCE_SOURCE: ${{ steps.evidence-inputs.outputs.source || steps.robot-lock.outputs.source }}
         run: |
-          if [ "$EVIDENCE_SOURCE" = "caller" ]; then
-            python3 verifier/src/capability_verifier/repin.py --root robot --lock caller-verification.lock.json --check
-          else
-            python3 verifier/src/capability_verifier/repin.py --root robot --check
-          fi
+          lock=verification.lock.json
+          if [ "$EVIDENCE_SOURCE" = "caller" ]; then lock=caller-verification.lock.json; fi
+          python3 resolved-pin-src/src/capability_verifier/repin.py --root robot --lock "$lock" --check --shared-runtime
+
   evidence:
     needs: plan
     runs-on: ubuntu-24.04
@@ -573,6 +565,7 @@ jobs:
           persist-credentials: false
       - name: Check the shared runtime
         env:
+          EVALUATORS: ${{ inputs.evaluators }}
           EXPECTED_VERIFIER: ${{ needs.plan.outputs.verifier-version }}
           EXPECTED_REPORTER: ${{ needs.plan.outputs.reporter-version }}
         run: |
@@ -580,6 +573,10 @@ jobs:
             --verifier "$EXPECTED_VERIFIER" --reporter "$EXPECTED_REPORTER" --out runtime-packages.json
           if ! command -v git >/dev/null; then
             echo "The Living Proof runtime needs Git to fetch the pinned scenario catalog and evaluators." >&2
+            exit 1
+          fi
+          if [ -n "$EVALUATORS" ] && ! command -v uv >/dev/null; then
+            echo "The Living Proof runtime needs uv to run declared evaluators in isolated environments." >&2
             exit 1
           fi
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -599,13 +596,14 @@ jobs:
           SOURCE_COMMIT: ${{ needs.plan.outputs.verifier-commit }}
         run: |
           printf '%s\n' "$EVALUATORS" > evaluators.txt
-          set -- evidence/manifest.json verified \
-            --report-bundle --evaluators evaluators.txt --specs-root .specs-hallway --worlds-root .worlds
+          set -- evidence/manifest.json verified --report-bundle --evaluators evaluators.txt
           if [ "${LIVINGPROOF_TRIAL_RUNTIME:-}" = 1 ]; then
-            /opt/livingproof/bin/python -I -m capability_verifier.run "$@"
+            /opt/livingproof/bin/python -I -m capability_verifier.run "$@" \
+              --specs-root trial-workflow/.specs-hallway --worlds-root trial-workflow/.worlds
             cp runtime-packages.json verified/
           else
-            PYTHONPATH=src uv run --no-sync python -m capability_verifier.run "$@"
+            PYTHONPATH=src uv run --no-sync python -m capability_verifier.run "$@" \
+              --specs-root .specs-hallway --worlds-root .worlds
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

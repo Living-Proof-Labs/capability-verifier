@@ -113,6 +113,22 @@ def locked_commits(repository, tag):
     )
 
 
+def test_shared_runtime_keeps_release_checks_but_does_not_use_the_robot_dev_runner():
+    project = PYPROJECT.replace('tag = "v1.4.1"', 'tag = "v3.9.33"')
+    assert any("source is not tag" in p for p in repin.check(LOCK, project))
+    assert repin.check(LOCK, project, locked_commits, shared_runtime=True) == []
+
+    def moved_runner(repository, tag):
+        if repository == LOCK["releases"]["runner"]["repository"]:
+            return "0" * 40
+        return locked_commits(repository, tag)
+
+    assert any(
+        "not the locked" in p
+        for p in repin.check(LOCK, project, moved_runner, shared_runtime=True)
+    )
+
+
 def locked_digests(image, tag):
     return next(
         r["digest"]

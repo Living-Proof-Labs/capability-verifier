@@ -497,7 +497,11 @@ to that tag and runs `uv lock`. The change log ends with `uv.lock: regenerated b
 `repin --check` prints `NOT RELEASED: {problem}` for each problem and
 `{lock}: every ref is a released tag` when there are none. `--offline` skips the
 tag-to-commit, image digest, and PyPI publication lookups. It still checks local
-lock structure and identities. The problems it can report:
+lock structure and identities. The reusable image workflow uses `--shared-runtime`:
+it checks released tags as usual and compares the runner to the installed image,
+not the robot checkout's development lock. `--shared-runtime requires --check`.
+
+The problems it can report:
 
 - `releases.{name} is PENDING_RELEASE (expected {expected})`
 - `releases.{name} needs a vX.Y.Z tag and a full commit`
