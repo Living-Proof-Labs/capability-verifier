@@ -205,7 +205,7 @@ def write_bundle(manifest: dict, evidence: Path, out: Path, result: dict) -> Non
             "system": system,
             "environment": environment,
             "evidence": [{"id": ident, "path": relative, "sha256": trial["sha256"]}],
-            "assessments": [],
+            "assessments": by_id.get(ident, {}).get("assessments", []),
             "original_result": {"index": trial["index"]},
             "provenance": {
                 "run_id": manifest["run_id"],
@@ -222,7 +222,7 @@ def write_bundle(manifest: dict, evidence: Path, out: Path, result: dict) -> Non
                 "policy": policy,
                 "reason": "All declared grading verdicts for this trial",
                 "failures": [],
-                "assessor_types": [],
+                "assessor_types": by_id[ident]["assessor_types"],
             }
         rows.append(row)
     run_record = {

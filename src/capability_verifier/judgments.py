@@ -5,6 +5,12 @@ from __future__ import annotations
 
 from .evaluators import Record, Refusal
 
+# The evaluator contract names how an evaluator runs ("agentic"); the assessment calls the same
+# idea an assessor type ("agent"). A step verdict that is not a robot PASS or FAIL cannot be
+# told apart from missing evidence, so it is INSUFFICIENT_EVIDENCE.
+_ASSESSOR_TYPE = {"deterministic": "deterministic", "agentic": "agent"}
+_STEP_STATUS = {"PASS": "PASS", "FAIL": "FAIL"}
+
 
 def aggregate(
     trials: dict[str, tuple[str, str]], manifest_sha256: str, records: list[Record]
@@ -23,6 +29,7 @@ def aggregate(
     if not trials:
         raise Refusal("a declared grader has no recorded trials to assess")
     decisions = {trial: [] for trial in trials}
+    assessments = {trial: [] for trial in trials}
     for record in graders:
         seen = set()
         for document in record.documents or ([record.document] if record.document else []):
@@ -54,6 +61,7 @@ def aggregate(
             if any(v not in {"PASS", "FAIL", "INCONCLUSIVE", "NOT_EVALUATED"} for v in verdicts):
                 raise Refusal("grading result has an unknown verdict")
             decisions[trial].extend(verdicts)
+            assessments[trial].extend(_step_assessments(record, document, trial, steps))
             seen.add(trial)
         if seen != set(trials):
             raise Refusal(f"declared grader {record.evaluator_id} omitted expected trials")
@@ -66,7 +74,15 @@ def aggregate(
             if any(v != "PASS" for v in verdicts)
             else "PASS"
         )
-        rows.append({"result_id": trial, "status": status})
+        kinds = {item["kind"] for item in assessments[trial]}
+        rows.append(
+            {
+                "result_id": trial,
+                "status": status,
+                "assessor_types": sorted(kinds),
+                "assessments": assessments[trial],
+            }
+        )
     statuses = [row["status"] for row in rows]
     grade = (
         "FAIL"
@@ -76,3 +92,40 @@ def aggregate(
         else "PASS"
     )
     return {"decisions": rows, "grade": grade, "evaluators": [r.evaluator_id for r in graders]}
+
+
+def _step_assessments(record: Record, document: dict, trial: str, steps: list) -> list[dict]:
+    """One assessment per step verdict, in the bundle 1.1.0 shape.
+
+    The evaluator's identity, version and execution come from the result's own ``evaluator``
+    object, which the evaluator-result schema requires. Nothing is looked up by name.
+    """
+    evaluator = document.get("evaluator")
+    if not isinstance(evaluator, dict):
+        raise Refusal("grading result names no evaluator")
+    kind = _ASSESSOR_TYPE.get(evaluator.get("execution"))
+    if kind is None or not evaluator.get("id") or not evaluator.get("version"):
+        raise Refusal("grading result's evaluator has no usable id, version and execution")
+    items = []
+    for step in steps:
+        if not isinstance(step.get("summary"), str) or not step["summary"]:
+            raise Refusal("grading result has a step without a summary")
+        items.append(
+            {
+                "id": f"{trial}/{step['id']}",
+                "evaluator": evaluator["id"],
+                "kind": kind,
+                "version": evaluator["version"],
+                "status": _STEP_STATUS.get(step["verdict"], "INSUFFICIENT_EVIDENCE"),
+                "rationale": step["summary"],
+                "mandatory": True,
+                "evidence_ids": [trial],
+                "provenance": {
+                    "step": step["id"],
+                    "line": record.line,
+                    "commit": record.commit,
+                    "descriptor_sha256": record.descriptor_sha256,
+                },
+            }
+        )
+    return items

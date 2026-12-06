@@ -21,11 +21,15 @@ def record(verdict="PASS", grading="robot"):
         evaluator_id="check",
         grading=grading,
         document={
+            "evaluator": {"id": "check", "version": "1.0.0", "execution": "deterministic"},
             "inputs": [
                 {"role": "manifest", "uri": "manifest.json", "sha256": "c" * 64},
                 {"role": "observation", "uri": "trial-1.json", "sha256": "d" * 64},
             ],
-            "scenario": {"trial_id": "trial-1", "steps": [{"id": "check", "verdict": verdict}]},
+            "scenario": {
+                "trial_id": "trial-1",
+                "steps": [{"id": "check", "verdict": verdict, "summary": "a step"}],
+            },
         },
     )
 
