@@ -27,6 +27,17 @@ line of `evaluators.txt` selects one immutable evaluator descriptor:
 owner/repository@v1.2.3/livingproof-evaluator.json
 ```
 
+A line may start with `required ` to mark that evaluator as required by this run:
+
+```text
+required owner/repository@v1.2.3/livingproof-evaluator.json
+```
+
+Nothing is required unless a line says so. A required evaluator that writes no result
+refuses the run. An evaluator that is not required and writes no result is recorded as
+not run in the bundle; an evaluator that grades the robot, or writes a `{result_dir}`,
+always refuses the run.
+
 ```sh
 python -m capability_verifier.run evidence/manifest.json output --evaluators evaluators.txt
 ```

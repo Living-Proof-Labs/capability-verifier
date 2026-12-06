@@ -4,6 +4,8 @@
 A line is ``<owner>/<repo>@<ref>/<path>.json``. ``ref`` is a release tag
 ``vMAJOR.MINOR.PATCH`` or a 40-character commit. Tags are peeled. A branch
 of the same name is refused. Blank lines and ``#`` comments are ignored.
+A line may start with ``required `` to mark that evaluator as required by this run:
+if it writes no result, the run is refused. Nothing is required unless a line says so.
 
     python -m capability_verifier.evaluators check --lines FILE
     python -m capability_verifier.evaluators run --lines FILE \\
@@ -44,6 +46,8 @@ LINE = re.compile(
     r"(?P<path>[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*\.json)$"
 )
 _SHA = re.compile(r"[0-9a-f]{40}")
+# A declaration line may start with this word to mark its evaluator as required by the run.
+_REQUIRED = re.compile(r"required[ \t]+")
 _PROVENANCE_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
 _PROVENANCE_TAG = re.compile(r"^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$")
 # Longer names first so {result_dir} is not read as {result}.
@@ -87,6 +91,7 @@ class Declaration:
     repo: str
     ref: str
     path: str
+    required: bool = False
 
     @property
     def repository(self) -> str:
@@ -111,6 +116,7 @@ class Record:
     note: str | None = None
     evaluator_id: str = ""
     writes_result_dir: bool = False
+    required: bool = False
     document: dict | None = None
     documents: list[dict] | None = None
     record_provenance: bool = True
@@ -133,7 +139,7 @@ class Record:
 # Appended to a refusal of the evaluators file. The grammar sentence names the
 # expected input; the example and the check command are the next useful move.
 _LINE_HINT = (
-    "Expected <owner>/<repo>@<vX.Y.Z-or-commit>/<path>.json, "
+    "Expected [required ]<owner>/<repo>@<vX.Y.Z-or-commit>/<path>.json, "
     "for example acme/widgets@v1.2.3/evaluator.json. "
     "Next: python -m capability_verifier.evaluators check --lines FILE"
 )
@@ -146,13 +152,17 @@ def parse_lines(text: str) -> list[Declaration]:
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
+        marker = _REQUIRED.match(line)
+        required = marker is not None
+        if marker:
+            line = line[marker.end() :]
         match = LINE.fullmatch(line)
         if match is None or any(part in {".", ".."} for part in match["path"].split("/")):
             raise Refusal(
                 f"{line!r} is not a declaration line "
                 "<owner>/<repo>@<vX.Y.Z-or-commit>/<path>.json. " + _LINE_HINT
             )
-        found.append(Declaration(line=line, **match.groupdict()))
+        found.append(Declaration(line=line, required=required, **match.groupdict()))
     return found
 
 
@@ -589,6 +599,7 @@ def _record(prepared: Prepared, version: str | None, code: int | None, outcome: 
         evaluator_id=prepared.document["id"],
         grading=prepared.document["grading"],
         writes_result_dir=_writes_result_dir(prepared.document),
+        required=declaration.required,
     )
 
 
@@ -970,9 +981,9 @@ def _place(bundle_path: Path, records: list[Record]) -> None:
     bundle = load_object(bundle_path.read_text(encoding="utf-8"))
     for record in records:
         documents = record.documents or ([record.document] if record.document is not None else [])
-        # A grading evaluator, or one that writes a directory of per-trial results, must
-        # produce them: its absence is a refusal, not a recorded gap.
-        strict = record.grading == "robot" or record.writes_result_dir
+        # A grading evaluator, one that writes a directory of per-trial results, or one the run
+        # marks required must produce a result: its absence is a refusal, not a recorded gap.
+        strict = record.grading == "robot" or record.writes_result_dir or record.required
         if strict and (record.outcome != "result" or not documents):
             raise Refusal(
                 f"declared evaluator {record.evaluator_id}: {record.outcome}: "
