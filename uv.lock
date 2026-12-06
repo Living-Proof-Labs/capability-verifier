@@ -256,8 +256,8 @@ wheels = [
 
 [[package]]
 name = "livingproof-evaluator"
-version = "1.17.5.dev4"
-source = { git = "https://github.com/Living-Proof-Labs/livingproof-evaluator?rev=c8cfa915f88a8f07a4dd3d32290e7e7f56da9ed1#c8cfa915f88a8f07a4dd3d32290e7e7f56da9ed1" }
+version = "1.17.5.dev5"
+source = { git = "https://github.com/Living-Proof-Labs/livingproof-evaluator?rev=42b6eeefa2082f1819a9c26c5dbac48dd0bd46c7#42b6eeefa2082f1819a9c26c5dbac48dd0bd46c7" }
 
 [[package]]
 name = "livingproof-scenario-parameters"
@@ -310,7 +310,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "jsonschema", specifier = ">=4.26.0" },
-    { name = "livingproof-evaluator", git = "https://github.com/Living-Proof-Labs/livingproof-evaluator?rev=c8cfa915f88a8f07a4dd3d32290e7e7f56da9ed1" },
+    { name = "livingproof-evaluator", git = "https://github.com/Living-Proof-Labs/livingproof-evaluator?rev=42b6eeefa2082f1819a9c26c5dbac48dd0bd46c7" },
     { name = "livingproof-sim-mujoco", specifier = ">=3.10.19" },
     { name = "pyyaml", specifier = ">=6.0.4" },
 ]
