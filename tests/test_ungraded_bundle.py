@@ -141,6 +141,19 @@ def test_the_pinned_reporter_renders_it_and_advisory_results_append(tmp_path, mo
         assert render(report, fmt)
 
 
+def test_the_bundle_names_no_grading_policy_or_aggregation(tmp_path, monkeypatch):
+    # Nothing grades it, so a policy or an aggregation would be made up (#340, cr#271).
+    code, out = _build(tmp_path, monkeypatch)
+    assert code == 0
+    bundle = json.loads((out / "manifest.json").read_text())
+    assert not {"policy", "aggregation"} & _keys(bundle), bundle["assessment"]
+    report = report_from_bundle(load_bundle(out / "manifest.json"))
+    assert "policy" not in report
+    page = render(report, "html")
+    assert "<dt>Policy</dt>" not in page and "<dt>Aggregation</dt>" not in page
+    assert "Policy:" not in render(report, "table")
+
+
 @pytest.mark.parametrize("problem", ["missing", "digest", "no-trials", "format", "identity"])
 def test_it_refuses_and_writes_nothing(tmp_path, monkeypatch, problem):
     manifest = _recording(tmp_path / "recording")
