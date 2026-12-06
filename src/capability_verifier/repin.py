@@ -107,7 +107,14 @@ def runner_source(text: str) -> str | None:
 
 
 def check(
-    lock: dict, pyproject: str, resolver=None, digester=None, *, uv_lock=None, publication=None
+    lock: dict,
+    pyproject: str,
+    resolver=None,
+    digester=None,
+    *,
+    uv_lock=None,
+    publication=None,
+    shared_runtime=False,
 ) -> list[str]:
     """Problems with the lock; with ``resolver`` also every tag that does not resolve to its
     locked commit (a moved or deleted tag, or a hand-edited commit); with ``digester`` also
@@ -135,7 +142,10 @@ def check(
         problems.append("pyproject.toml has a path-pinned dependency")
     runner = lock["releases"]["runner"]
     body = runner_source(pyproject)
-    if runner["tag"] != PENDING:
+    # The shared trial checks the actual installed runner against the evidence lock.
+    # The robot checkout's dev runner remains independent; all release refs below
+    # are still checked against their commits.
+    if not shared_runtime and runner["tag"] != PENDING:
         if body is not None:
             if f'tag = "{runner["tag"]}"' not in body:
                 problems.append(
@@ -236,17 +246,24 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument(
+        "--shared-runtime",
+        action="store_true",
+        help="--check using the image as runner source, not the robot dev environment",
+    )
+    ap.add_argument(
         "--offline", action="store_true", help="--check without resolving tags to commits"
     )
     ap.add_argument("--root", type=Path, default=Path("."), help="robot repository (default .)")
     ap.add_argument("--lock", default=LOCK, help=f"lock path under --root (default {LOCK})")
     a = ap.parse_args(argv)
+    if a.shared_runtime and not a.check:
+        ap.error("--shared-runtime requires --check")
     lock_path, pyproject_path = a.root / a.lock, a.root / PYPROJECT
     lock, pyproject = json.loads(lock_path.read_text()), pyproject_path.read_text()
     if a.check:
         uv_path = a.root / "uv.lock"
         uv_lock = None
-        if runner_source(pyproject) is None and uv_path.is_file():
+        if not a.shared_runtime and runner_source(pyproject) is None and uv_path.is_file():
             uv_lock = uv_path.read_text()
         problems = check(
             lock,
@@ -255,6 +272,7 @@ def main(argv=None) -> int:
             None if a.offline else image_digest,
             uv_lock=uv_lock,
             publication=None if a.offline else registry_runner.verify_publication,
+            shared_runtime=a.shared_runtime,
         )
         for p in problems:
             print(f"NOT RELEASED: {p}")

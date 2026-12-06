@@ -137,5 +137,5 @@ def test_self_image_pin_is_never_automerged():
     assert rule["groupName"]
     assert rule["groupSlug"] != "living-proof-labs-internal"
     assert rule["matchPackageNames"] == [SELF_IMAGE]
-    assert SELF_IMAGE in (ROOT / ".github/workflows/verify.yml").read_text()
+    # The hallway devcontainer still uses the self image; the shared-runtime CI check does not.
     assert SELF_IMAGE in (ROOT / ".devcontainer/hallway/devcontainer.json").read_text()

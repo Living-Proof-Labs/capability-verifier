@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Collection belongs to the checked-out verifier's bundle writer, before rendering."""
+"""Collection belongs to the installed verifier's bundle writer, before rendering."""
 
 import ast
 import hashlib
@@ -19,17 +19,18 @@ COLLECT_PATH = ROOT / "src/capability_verifier/collect.py"
 JOBS = yaml.safe_load(WORKFLOW)["jobs"]
 
 
-def test_verification_checks_out_locked_source_and_collects_before_report():
+def test_verification_uses_installed_wheel_and_collects_before_report():
     steps = JOBS["verify"]["steps"]
     checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@"))
     assert checkout["with"] == {
-        "repository": "${{ needs.plan.outputs.verifier-repository }}",
-        "ref": "${{ needs.plan.outputs.verifier-commit }}",
+        "repository": "${{ job.workflow_repository }}",
+        "ref": "${{ job.workflow_sha }}",
+        "path": "trial-workflow",
         "persist-credentials": False,
     }
     execute = next(s for s in steps if s.get("name") == "Run only declared evaluators")
     assert steps.index(checkout) < steps.index(execute)
-    assert "python -m capability_verifier.run" in execute["run"]
+    assert "/opt/livingproof/bin/python -I -m capability_verifier.run" in execute["run"]
     assert "--report-bundle --evaluators evaluators.txt" in execute["run"]
     assert "verify" in JOBS["report"]["needs"]
     assert "needs.verify.result == 'success'" in JOBS["report"]["if"]
