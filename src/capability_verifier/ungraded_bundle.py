@@ -36,9 +36,7 @@ import sys
 import tempfile
 from pathlib import Path, PurePosixPath
 
-from capability_verifier.hallway import EVIDENCE_V2
-
-FORMATS = (EVIDENCE_V2,)
+FORMATS = ("livingproof-hallway-evidence/2.0.0",)
 BUNDLE_VERSION = "1.1.0"
 ASSESSMENT_FORMAT = "livingproof-run-assessment/0.1"
 POLICY = {"id": "ungraded", "version": "1.0.0"}
