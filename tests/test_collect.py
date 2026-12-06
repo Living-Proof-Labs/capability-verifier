@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Evaluator results append per document, and a second artifact is a second mark.
 
-Reporter v4.0.11 renders the stored playground bundle. The collector and the
-reporter are unchanged between the one-evaluator and two-evaluator renders.
+These tests check what the collector writes into the bundle: which result documents land
+on which trial, and that the stored assessment is untouched. The reporter owns its HTML, so
+no test here reads its markup. The reporter is only asked to accept and render the bundle.
 """
 
 import hashlib
@@ -133,15 +134,11 @@ def _write(root, artifact, name, documents, thresholds=None):
         (directory / "thresholds.json").write_bytes(thresholds_bytes(thresholds))
 
 
-def _html(bundle_dir):
+def _renders(bundle_dir):
+    """The reporter accepts the collected bundle and renders it. Its markup is not checked."""
     loaded = load_bundle(bundle_dir / "manifest.json")
     report = report_from_bundle(loaded)
-    return render(report, "html")
-
-
-def _ring(page):
-    start = page.index("<svg class='success-ring'")
-    return page[start : page.index("</svg>", start)]
+    assert render(report, "html")
 
 
 def test_a_second_evaluator_artifact_adds_a_mark_without_a_collector_change(tmp_path):
@@ -156,14 +153,18 @@ def test_a_second_evaluator_artifact_adds_a_mark_without_a_collector_change(tmp_
         _limits(bundle_dir),
     )
     bundle = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
+    assessment = json.dumps(bundle["assessment"], sort_keys=True)
     collect(bundle, downloads)
     (bundle_dir / "manifest.json").write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
-    one = _html(bundle_dir)
-    assert "eval-name-full'>Scenario</span>" in one
-    assert "eval-name-full'>Robot health</span>" not in one
-    assert "3 successes, 100%" in one
-    assert "M7 5.5L10.5 9L16.5 3" in one
-    ring = _ring(one)
+    for result in bundle["results"]:
+        stored = result["evaluator_results"]
+        assert [item["evaluator"]["id"] for item in stored] == ["livingproof-scenario"]
+        assert stored[0]["scenario"]["trial_id"] == result["id"]
+        assert stored[0]["evaluator"]["icon"] == ICON
+    run = bundle["assessment"]["runs"][0]
+    assert (run["grade"], run["k"], run["n"]) == ("PASS", 3, 3)
+    assert json.dumps(bundle["assessment"], sort_keys=True) == assessment
+    _renders(bundle_dir)
 
     both_dir = _bundle(tmp_path / "both")
     both_downloads = tmp_path / "both-downloads"
@@ -186,13 +187,15 @@ def test_a_second_evaluator_artifact_adds_a_mark_without_a_collector_change(tmp_
     assert [item["evaluator"]["id"] for item in first] == ["example-health", "livingproof-scenario"]
     assert first[0]["descriptor"]["findings"][0]["text"] == "Camera node crashed."
     assert first[1]["descriptor"]["findings"] == []
+    assert all(
+        [item["evaluator"]["id"] for item in result["evaluator_results"]]
+        == ["livingproof-scenario"]
+        for result in both["results"][1:]
+    )
+    # A second evaluator is a second stored document. It changes no grade or count.
+    assert json.dumps(both["assessment"], sort_keys=True) == assessment
     (both_dir / "manifest.json").write_text(json.dumps(both, indent=2) + "\n", encoding="utf-8")
-    two = _html(both_dir)
-    assert "eval-name-full'>Scenario</span>" in two
-    assert "eval-name-full'>Robot health</span>" in two
-    assert "Camera node crashed." in two
-    assert "3 successes, 100%" in two
-    assert _ring(two) == ring
+    _renders(both_dir)
 
 
 EVALUATOR_PIN = re.compile(
@@ -263,11 +266,11 @@ def test_two_configurations_keep_their_own_entries_and_grades(tmp_path):
                 )
                 assert document["scenario"]["trial_id"] == result["id"]
         (bundle_dir / "manifest.json").write_text(json.dumps(bundle), encoding="utf-8")
-        return run["grade"], run["k"], run["n"], rows, _html(bundle_dir)
+        _renders(bundle_dir)
+        return run["grade"], run["k"], run["n"], rows
 
-    grade, k, n, rows, page = apply(playground)
+    grade, k, n, rows = apply(playground)
     assert (grade, k, n) == ("PASS", 3, 3)
-    assert "<p class='count'>3 successes, 100%</p>" in page
     assert {trial for trial, _, _ in rows} == {
         "playground-seed-01",
         "playground-seed-02",
@@ -275,12 +278,9 @@ def test_two_configurations_keep_their_own_entries_and_grades(tmp_path):
     }
     assert sum(evaluator == "livingproof-scenario" for _, evaluator, _ in rows) == 3
     assert sum(evaluator == "example-health" for _, evaluator, _ in rows) == 1
-    assert "stock-seed-" not in page
 
-    grade, k, n, rows, page = apply(stock)
+    grade, k, n, rows = apply(stock)
     assert (grade, k, n) == ("FAIL", 0, 3)
-    assert "<p class='count'>0 successes, 0%</p>" in page
-    assert "<p class='count'>3 successes, 100%</p>" not in page
     assert {trial for trial, _, _ in rows} == {"stock-seed-01", "stock-seed-02", "stock-seed-03"}
     assert sum(evaluator == "livingproof-scenario" for _, evaluator, _ in rows) == 3
     assert sum(evaluator == "example-health" for _, evaluator, _ in rows) == 1
