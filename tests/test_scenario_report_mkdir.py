@@ -97,6 +97,7 @@ def test_walk_hallway_has_no_directory_creation_of_its_own():
 
 
 def test_this_repos_verify_workflow_is_not_reusable():
-    """verify.yml still has ``mkdir reports``, but callers do not run that file."""
+    """CI invokes the generic fixture smoke; callers use the reusable workflow."""
     assert "workflow_call:" not in VERIFY
-    assert re.search(r"(?m)^\s+mkdir reports$", VERIFY)
+    assert "run: task consumer:smoke" in VERIFY
+    assert "workflow_call:" in SCENARIO

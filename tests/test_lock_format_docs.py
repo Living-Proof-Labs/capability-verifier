@@ -164,10 +164,6 @@ def _minimal_v2():
             }
         ],
         "plan": {"command_speed": 0.5},
-        "evaluators": {
-            name: {"repository": "Org/evaluator", "tag": "v1.2.3", "commit": "e" * 40}
-            for name in d.V2_SHAPE["evaluators"]
-        },
     }
 
 
@@ -185,7 +181,6 @@ def _required_leaves(lock, directory):
 def _optional_pins(lock, directory):
     digests, images = [], []
     pins = [f"releases.{name}" for name in d.V2_SHAPE["releases"] if name != "reporter"]
-    pins += [f"evaluators.{name}" for name in d.V2_SHAPE["evaluators"]]
     for pin in pins:
         valid = copy.deepcopy(lock)
         _set_path(valid, pin + ".digest", DIGEST)
@@ -270,10 +265,6 @@ def _message_pieces():
                 "_load_jobs",
             },
             {"append", "SystemExit", "DefinitionError"},
-        ),
-        ROOT / "src/capability_verifier/evaluator_pin.py": (
-            {"evaluator_pin_problems", "require_evaluator_pin"},
-            {"append", "SystemExit"},
         ),
         ROOT / "src/capability_verifier/evidence_lock.py": (
             {"evidence_document", "note_overridden_robot_lock", "main"},
@@ -390,13 +381,12 @@ def test_checker_messages_are_documented():
         "NOT RELEASED:": ROOT / "src/capability_verifier/repin.py",
         "every ref is a released tag": ROOT / "src/capability_verifier/repin.py",
         "committed in the robot repository": ROOT / ".github/workflows/scenario.yml",
-        "not evaluator/src": ROOT / ".github/workflows/scenario.yml",
         "the verification lock is stale": ROOT / ".github/scripts/apply_resolved_pins.sh",
         "a 40-character lowercase hexadecimal SHA": ROOT / ".github/scripts/apply_resolved_pins.sh",
         "does not match the commit for tag": ROOT / ".github/scripts/apply_resolved_pins.sh",
         "lock has no tag": ROOT / ".github/scripts/apply_resolved_pins.sh",
         "does not match releases.verifier.tag": ROOT / ".github/scripts/apply_resolved_pins.sh",
-        "ghcr.io/living-proof-labs/capability-verifier-hallway:<semver>@sha256:<64 hex>": (
+        "ghcr.io/living-proof-labs/capability-verifier:<semver>@sha256:<64 hex>": (
             ROOT / ".github/scripts/apply_resolved_pins.sh"
         ),
         "ghcr.io/living-proof-labs/livingproof-capability-report image, tag <semver>, digest sha256:<64 hex>": (

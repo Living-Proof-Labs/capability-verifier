@@ -5,12 +5,9 @@ on:
   merge_group:
     types: [checks_requested]
   push:
-    # The merge queue verifies its commit through merge_group. A push run on the queue's
-    # own gh-readonly-queue/** branch is a second Repository verification gate that can
-    # still be running when the queue merges, failing it with branch_protection_failure
-    # (Living-Proof-Labs/.github#219, robot-capability-specs PR 127). The last matching
-    # pattern wins, so every other branch still verifies on push.
-    branches: ['**', '!gh-readonly-queue/**']
+    # Pull requests and merge groups already run full verification. Only main
+    # pushes need another run to verify the integrated commit and release it.
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -67,63 +64,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: task test:network
-      - run: task matrix
-        if: ${{ !cancelled() }}
-      - name: Verify matrix with released reporter 1.6.0
-        run: task matrix:report
-      - name: Retain installed reporter matrix outputs
+      - name: Declared evaluator consumer smoke with the released Reporter
+        run: task consumer:smoke
+      - name: Retain declared evaluator consumer evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4.6.2
         with:
-          name: execution-matrix-reports-${{ github.event.pull_request.head.sha || github.sha }}
-          path: artifacts/matrix-report/
+          name: declared-consumer-${{ github.event.pull_request.head.sha || github.sha }}
+          path: artifacts/consumer/
           retention-days: 14
           if-no-files-found: error
-      - name: Released execution matrix
-        if: ${{ !cancelled() }}
-        run: cat artifacts/matrix/summary.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4.6.2
-        if: ${{ !cancelled() }}
-        with:
-          name: execution-matrix-${{ github.event.pull_request.head.sha || github.sha }}
-          path: artifacts/matrix/
-          retention-days: 14
-          if-no-files-found: error
-      - run: task demo:runs
-      - uses: actions/upload-artifact@v4.6.2
-        if: ${{ !cancelled() }}
-        with:
-          name: verifier-demo-inputs-${{ github.run_id }}-${{ github.run_attempt }}
-          path: artifacts/demo-inputs/
-          retention-days: 14
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4.6.2
-        id: demo-bundles
-        if: ${{ !cancelled() }}
-        with:
-          name: verifier-${{ steps.identity.outputs.version }}-demo-runs-${{ github.run_id }}-${{ github.run_attempt }}
-          path: artifacts/demo-runs/
-          retention-days: 14
-          if-no-files-found: error
-      - name: Portable demonstration catalog
-        if: ${{ !cancelled() }}
-        env:
-          BUNDLE_URL: ${{ steps.demo-bundles.outputs.artifact-url }}
-        run: |
-          echo "Five fixture demonstrations with manifests, evidence, four report formats and checksums. See the included CATALOG.md." >> "$GITHUB_STEP_SUMMARY"
-          echo "[Download the catalog and portable ZIPs]($BUNDLE_URL)" >> "$GITHUB_STEP_SUMMARY"
-      - run: task bundle
-      - uses: actions/upload-artifact@v4.6.2
-        with:
-          name: portable-results-${{ github.event.pull_request.head.sha || github.sha }}
-          path: artifacts/bundle/
-          retention-days: 14
-          if-no-files-found: error
-      - run: task demo
-        if: ${{ !cancelled() }}
-      - name: Fixture capability verdicts (not robot certification)
-        if: ${{ !cancelled() }}
-        run: python tools/report_summary.py >> "$GITHUB_STEP_SUMMARY"
       # Summary mode lists cases and does not create a check run. continue-on-error
       # keeps a reporter API failure off the job result; the next step is the gate.
       - name: Test results in run summary
@@ -132,7 +82,7 @@ jobs:
         uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
         with:
           name: Verification expectation tests
-          path: artifacts/results.xml,artifacts/archives.xml
+          path: artifacts/results.xml,artifacts/consumer.xml
           reporter: python-xunit
           report-title: Verification tests — passing expectations are not capability certification
           use-actions-summary: 'true'
@@ -146,7 +96,7 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           REPORT_NAME: Verification expectation tests
-          REPORT_PATH: artifacts/results.xml,artifacts/archives.xml
+          REPORT_PATH: artifacts/results.xml,artifacts/consumer.xml
           PUBLISH_CHECK: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: python tools/test_results.py --name "$REPORT_NAME" --path "$REPORT_PATH" --publish-check "$PUBLISH_CHECK"
       - uses: actions/upload-artifact@v4.6.2
@@ -169,6 +119,12 @@ jobs:
         with:
           version: '3.54.0'
       - run: task test:real-report
+      # Native arm64 pass of the release assembly in the shared image (amd64: wheel-install).
+      - name: Exercise release assembly and both installed distributions in the shared image
+        run: |
+          export LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)"
+          docker compose -f compose.packaging.yml run --build --rm packaging \
+            bash .github/scripts/build_release_dist.sh 0.0.0 verifier-candidates
       - uses: actions/upload-artifact@v4.6.2
         if: ${{ !cancelled() }}
         with:
@@ -177,6 +133,7 @@ jobs:
           retention-days: 14
           if-no-files-found: error
   report:
+    # Keep the native architecture gates; Reporter only renders stored evaluator judgments.
     needs: verify
     strategy:
       fail-fast: false
@@ -187,8 +144,6 @@ jobs:
           - architecture: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    container:
-      image: ghcr.io/living-proof-labs/livingproof-capability-report:1.6.0
     steps:
       - uses: actions/checkout@v4.4.0
         with:
@@ -198,79 +153,22 @@ jobs:
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
         with:
           version: '3.54.0'
-      - uses: actions/download-artifact@v4.3.0
-        with:
-          name: verifier-demo-inputs-${{ github.run_id }}-${{ github.run_attempt }}
-          path: artifacts/demo-inputs
-      - name: Extract and regenerate demo archives with installed reporter
-        env:
-          DEMO_VERSION: ${{ needs.verify.outputs.source-version }}
-          DEMO_ARCH: ${{ matrix.architecture }}
-        run: task -t Taskfile.reporter.yml test
+      - name: Native declared evaluator fixture and released report renderer
+        run: task consumer:smoke
       - uses: actions/upload-artifact@v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: verifier-${{ needs.verify.outputs.source-version }}-runs-${{ matrix.architecture }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: artifacts/demo-runs/
+          name: declared-consumer-${{ matrix.architecture }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/consumer/
           retention-days: 14
           if-no-files-found: error
       - uses: actions/upload-artifact@v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: archive-tests-${{ matrix.architecture }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: artifacts/archives.xml
+          name: consumer-tests-${{ matrix.architecture }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/consumer.xml
           retention-days: 14
           if-no-files-found: error
-      - uses: actions/download-artifact@v4.3.0
-        with:
-          name: portable-results-${{ github.event.pull_request.head.sha || github.sha }}
-          path: bundle
-      - name: Validate and grade portable capability evidence
-        run: |
-          livingproof-capability-report --version
-          livingproof-capability-report validate bundle/manifest.json
-          mkdir reports
-          livingproof-capability-report grade bundle/manifest.json -o reports/report.json
-          livingproof-capability-report render reports/report.json --format html -o reports/report.html
-          livingproof-capability-report render reports/report.json --format csv -o reports/report.csv
-          livingproof-capability-report render reports/report.json > reports/report.txt
-          grep -q 'Separate contexts' reports/report.txt
-          python - <<'PYCODE'
-          import json
-          report = json.load(open("reports/report.json"))
-          decisions = {d["result_id"]: d["status"] for d in report["decisions"]}
-          assert len(decisions) == 8
-          assert decisions["v1.1.1-slow"] == "PASS"
-          assert decisions["v1.2.0-slow"] == "FAIL"
-          assert decisions["v1.2.0-insufficient"] == "INSUFFICIENT_EVIDENCE"
-          PYCODE
-          (cd reports && sha256sum report.* > SHA256SUMS)
-      - uses: actions/upload-artifact@v4.6.2
-        id: reports
-        with:
-          name: capability-reports-${{ matrix.architecture }}-${{ github.event.pull_request.head.sha || github.sha }}
-          path: reports/
-          retention-days: 14
-          if-no-files-found: error
-      - name: Capability decisions and downloadable reports
-        env:
-          REPORT_URL: ${{ steps.reports.outputs.artifact-url }}
-        run: |
-          python - <<'PYCODE'
-          import html, json, os
-          report = json.load(open("reports/report.json"))
-          results = {r["id"]: r for r in report["source_bundle"]["results"]}
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
-              stream.write("## Capability decisions\n\n")
-              stream.write("Fixture demonstration, not robot safety certification. JUnit above records expectation tests separately.\n\n")
-              stream.write("[Download offline HTML, lossless JSON and flattened CSV](" + os.environ["REPORT_URL"] + ")\n\n")
-              stream.write("<table><tr><th>Result</th><th>Contract revision</th><th>Fixture version</th><th>Grade</th></tr>")
-              for decision in report["decisions"]:
-                  result = results[decision["result_id"]]
-                  values = [result["id"], result["spec"]["revision"], result["system"]["version"], decision["status"]]
-                  stream.write("<tr>" + "".join("<td>" + html.escape(v) + "</td>" for v in values) + "</tr>")
-              stream.write("</table>\n")
-          PYCODE
   report-results:
     needs: report
     if: ${{ !cancelled() }}
@@ -282,19 +180,19 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4.3.0
         with:
-          pattern: archive-tests-*-${{ github.run_id }}-${{ github.run_attempt }}
+          pattern: consumer-tests-*-${{ github.run_id }}-${{ github.run_attempt }}
           path: native-results
       # Summary mode does not create a check run. This job has contents: read only,
       # so the gate runs with publish-check false and does not call the Checks API.
       # A reporter API failure must not fail this job; the gate fails only for a
       # failed, missing, or unreadable report.
-      - name: Native archive test results
+      - name: Native declared consumer test results
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
         with:
-          name: Native archive consumption
-          path: native-results/**/archives.xml
+          name: Native declared consumer verification
+          path: native-results/**/consumer.xml
           reporter: python-xunit
           use-actions-summary: 'true'
           collapsed: never
@@ -306,8 +204,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          REPORT_NAME: Native archive consumption
-          REPORT_PATH: native-results/**/archives.xml
+          REPORT_NAME: Native declared consumer verification
+          REPORT_PATH: native-results/**/consumer.xml
           PUBLISH_CHECK: 'false'
         run: python tools/test_results.py --name "$REPORT_NAME" --path "$REPORT_PATH" --publish-check "$PUBLISH_CHECK"
   verifier-image-record:
@@ -318,7 +216,7 @@ jobs:
     # a single source; do not replace the alias with a second independently mutable pin.
     runs-on: ubuntu-24.04
     container:
-      image: &verifier-test-image ghcr.io/living-proof-labs/capability-verifier-hallway:2.7.1@sha256:f701a353ef00959b4a33fd3a1c8d0fa623576ff8a056fbb0802568042ee7d676
+      image: &verifier-test-image ghcr.io/living-proof-labs/capability-verifier-hallway:6.0.0@sha256:3f7542a5644d29c9d32a0626f223861e46180e07495277d648693f0907fa8b4a
       options: --user root
     env:
       LOCKED_IMAGE: *verifier-test-image
@@ -341,13 +239,49 @@ jobs:
               raise SystemExit(f"engine digest {record['digest']!r} is not the pinned {record['locked_digest']}: {record.get('unavailable')}")
           PY
   release:
-    needs: [verify, report, report-results, documentation, devcontainer, verifier-image-record, real-report-arm64, scenario-e2e-check, wheel-install]
+    needs: [verify, report, report-results, documentation, devcontainer, verifier-image-record, real-report-arm64, scenario-e2e-check, wheel-install, functional-python]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
-    uses: Living-Proof-Labs/collaboration-guidelines/.github/workflows/semantic-release.yml@v9.12.0
+    uses: Living-Proof-Labs/collaboration-guidelines/.github/workflows/semantic-release.yml@v9.21.2
     with:
       draft-release: true
+  package-release:
+    needs: release
+    if: needs.release.outputs.draft-created == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.retain.outputs.artifact-id }}
+      attempt: ${{ steps.identity.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          ref: ${{ needs.release.outputs.git-tag }}
+          persist-credentials: false
+      - id: identity
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+          RELEASE_TAG: ${{ needs.release.outputs.git-tag }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$RELEASE_TAG" = "v$VERSION"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      # Build and check both archives in the shared Living Proof image, as the caller.
+      - name: Build the distributions and install each in a fresh environment
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          export LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)"
+          docker compose -f compose.packaging.yml run --build --rm packaging \
+            bash .github/scripts/build_release_dist.sh "$VERSION" distributions
+      - id: retain
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verifier-distributions-${{ github.run_attempt }}
+          path: distributions/
+          if-no-files-found: error
   release-reports:
     # Publishes the draft release, so it waits for every hallway image job: a failed image never
     # gets a published release. Explicit results, because a skipped/failed need must stop this
@@ -356,6 +290,7 @@ jobs:
       - verify
       - report
       - release
+      - package-release
       - hallway-image-tag
       - hallway-image-build
       - hallway-image-merge
@@ -364,6 +299,8 @@ jobs:
       ${{ !cancelled()
       && needs.release.outputs.draft-created == 'true'
       && needs.verify.result == 'success'
+      && needs.package-release.result == 'success'
+      && needs.package-release.outputs.attempt == github.run_attempt
       && needs.report.result == 'success'
       && needs.release.result == 'success'
       && needs.hallway-image-tag.result == 'success'
@@ -376,47 +313,68 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
+          ref: ${{ needs.release.outputs.git-tag }}
+          fetch-depth: 0
           persist-credentials: false
-      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
-        with:
-          version: '3.54.0'
-      # The report job may have run in an earlier attempt than this one (a "re-run failed jobs"
-      # after a flaky documentation test keeps report's attempt-1 artifact), so match any attempt
-      # of this run and use the newest. github.run_attempt is this job's attempt, not report's.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: verifier-${{ needs.verify.outputs.source-version }}-runs-amd64-${{ github.run_id }}-*
-          path: verified-runs-attempts
-      - name: Use the newest report attempt's verified runs
-        env:
-          PREFIX: verifier-${{ needs.verify.outputs.source-version }}-runs-amd64-${{ github.run_id }}-
-        run: |
-          latest=$(find verified-runs-attempts -mindepth 1 -maxdepth 1 -type d -name "$PREFIX*" \
-            | sed "s|^verified-runs-attempts/$PREFIX||" | sort -n | tail -n1)
-          [ -n "$latest" ] || { echo "no $PREFIX<attempt> artifact in this run" >&2; exit 1; }
-          echo "using ${PREFIX}${latest}"
-          mv "verified-runs-attempts/${PREFIX}${latest}" verified-runs
-      - name: Name bundles for the actual new release
+          artifact-ids: ${{ needs.package-release.outputs.artifact-id }}
+          path: distributions
+          merge-multiple: true
+      - name: Bind the verified image index to the release source
         env:
           RELEASE_TAG: ${{ needs.release.outputs.git-tag }}
-        run: task -t Taskfile.reporter.yml release
-      - uses: actions/download-artifact@v4.3.0
-        with:
-          name: capability-reports-amd64-${{ github.sha }}
-          path: reports
-      - name: Verify report checksums before release publication
-        run: (cd reports && sha256sum -c SHA256SUMS)
-      - name: Attach verified reports, publish draft release, and verify public downloads
-        uses: Living-Proof-Labs/collaboration-guidelines/.github/actions/publish-draft-release@v9.12.0
+          RELEASE_COMMIT: ${{ needs.release.outputs.commit }}
+          IMAGE: ${{ needs.hallway-image-merge.outputs.image }}
+          DIGEST: ${{ needs.hallway-image-merge.outputs.digest }}
+        run: |
+          test "$RELEASE_COMMIT" = "$GITHUB_SHA"
+          docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw > image-index.json
+          python3 tools/release_image.py --tag "$RELEASE_TAG" --commit "$RELEASE_COMMIT" \
+            --image "$IMAGE" --digest "$DIGEST" --index image-index.json --output release-image
+          wheel="livingproof_verifier-${RELEASE_TAG#v}-py3-none-any.whl"
+          source="livingproof_verifier-${RELEASE_TAG#v}.tar.gz"
+          cp "distributions/$wheel" "distributions/$source" release-image/
+          (cd release-image && sha256sum "$wheel" "$source" >> SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Publish verified image metadata and verify public downloads
+        uses: Living-Proof-Labs/collaboration-guidelines/.github/actions/publish-draft-release@v9.21.2
         with:
           tag: ${{ needs.release.outputs.git-tag }}
+          asset-policy: strict
           assets: |
-            reports/report.*
-            reports/SHA256SUMS
-            release-runs/*.zip
-            release-runs/CATALOG.md
-            release-runs/BUNDLE-SHA256SUMS
+            release-image/release-image.json
+            release-image/image-index.json
+            release-image/livingproof_verifier-${{needs.release.outputs.version}}-py3-none-any.whl
+            release-image/livingproof_verifier-${{needs.release.outputs.version}}.tar.gz
+            release-image/SHA256SUMS
 
+  queue-pypi:
+    # Neither GitHub release publication nor Pages depends on this relay or PyPI.
+    # The separate receiver waits for this exact sender job.
+    needs: [release, package-release, release-reports]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'Living-Proof-Labs/capability-verifier' && github.ref_protected &&
+      needs.release.outputs.draft-created == 'true' &&
+      needs.release.outputs.git-tag == format('v{0}', needs.release.outputs.version) &&
+      needs.release.outputs.commit == github.sha &&
+      needs.package-release.result == 'success' &&
+      needs.package-release.outputs.attempt == github.run_attempt &&
+      needs.release-reports.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    concurrency:
+      group: verifier-pypi-queue-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: Living-Proof-Labs/collaboration-guidelines/.github/actions/dispatch-pypi@4965549f1a7ca9bbd22dc879171ff363c7d6a628 # v9.21.2
+        with:
+          tag: ${{ needs.release.outputs.git-tag }}
+          source-sha: ${{ github.sha }}
+          source-event: push-attempt
   hallway-image-tag:
     # Version tags are never retagged: an existing image:<version> fails the release. Only an
     # explicit registry "manifest unknown"/not-found counts as absent; any other error fails.
@@ -426,7 +384,7 @@ jobs:
     permissions:
       packages: read
     env:
-      IMAGE: ghcr.io/living-proof-labs/capability-verifier-hallway
+      IMAGE: ghcr.io/living-proof-labs/capability-verifier
       RELEASE_TAG: ${{ needs.release.outputs.git-tag }}
     outputs:
       version: ${{ steps.tag.outputs.version }}
@@ -465,7 +423,7 @@ jobs:
       contents: read
       packages: write
     env:
-      IMAGE: ghcr.io/living-proof-labs/capability-verifier-hallway
+      IMAGE: ghcr.io/living-proof-labs/capability-verifier
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -499,11 +457,15 @@ jobs:
     permissions:
       contents: write
       packages: write
+      # SLSA build provenance for the image:<version> index (issue 426).
+      id-token: write
+      attestations: write
     env:
-      IMAGE: ghcr.io/living-proof-labs/capability-verifier-hallway
+      IMAGE: ghcr.io/living-proof-labs/capability-verifier
       VERSION: ${{ needs.hallway-image-tag.outputs.version }}
     outputs:
       digest: ${{ steps.create.outputs.digest }}
+      image: ${{ steps.create.outputs.image }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -532,6 +494,13 @@ jobs:
           digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -er .digest)
           docker buildx imagetools inspect "$IMAGE@$digest" --raw | python3 .github/scripts/hallway_index_platforms.py
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+      - name: Attest SLSA build provenance for the image index
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/living-proof-labs/capability-verifier
+          subject-digest: ${{ steps.create.outputs.digest }}
+          push-to-registry: true
       - name: Record the index digest in the release notes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -549,7 +518,7 @@ jobs:
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
 
   hallway-image-verify:
-    # Pull image@index-digest natively on each arch and reproduce the stock G1 hallway result.
+    # Pull the exact image digest natively and exercise its installed declared evaluator path.
     needs: [release, hallway-image-merge]
     strategy:
       fail-fast: false
@@ -565,7 +534,7 @@ jobs:
     permissions:
       contents: read
     env:
-      REF: ghcr.io/living-proof-labs/capability-verifier-hallway@${{ needs.hallway-image-merge.outputs.digest }}
+      REF: ghcr.io/living-proof-labs/capability-verifier@${{ needs.hallway-image-merge.outputs.digest }}
       ARCH: ${{ matrix.architecture }}
       MACHINE: ${{ matrix.machine }}
     steps:
@@ -574,17 +543,6 @@ jobs:
           ref: ${{ needs.release.outputs.git-tag }}
           persist-credentials: false
           path: cv
-      - name: Check out livingproof-verification at the image's lock commit
-        id: lock
-        run: |
-          commit=$(sed -n 's/^ARG VERIFICATION_LOCK_COMMIT=//p' cv/Dockerfile)
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          repository: Living-Proof-Labs/livingproof-verification
-          ref: ${{ steps.lock.outputs.commit }}
-          persist-credentials: false
-          path: lpv
       - name: Pull natively, with no platform mismatch
         run: |
           [ "$(uname -m)" = "$MACHINE" ] || { echo "runner is $(uname -m), expected $MACHINE" >&2; exit 1; }
@@ -594,16 +552,18 @@ jobs:
           [ "$image_arch" = "$ARCH" ] || { echo "pulled $image_arch, expected $ARCH" >&2; exit 1; }
           in_container=$(docker run --rm --entrypoint uname "$REF" -m)
           [ "$in_container" = "$MACHINE" ] || { echo "container is $in_container, expected $MACHINE" >&2; exit 1; }
-      - name: Reproduce stock G1 hallway 12/20 FAIL
-        working-directory: lpv
+      - name: Installed image executes only declared fixture judgments
+        env:
+          SOURCE_COMMIT: ${{ needs.release.outputs.commit }}
+          LIVINGPROOF_VERIFIER_VERSION: ${{ needs.release.outputs.version }}
         run: |
-          set +e
-          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" "$REF" \
-            capability verify run --reporter source verifications/unitree-g1-stock-mujoco-hallway.toml 2>&1 | tee ../verify.log
-          set -e
-          expected='12/20 trials PASS (needs 18), Wilson 95% [0.3866, 0.7812]: FAIL'
-          grep -qF "$expected" ../verify.log || { echo "did not reproduce: $expected" >&2; exit 1; }
-          echo "$ARCH: \`$expected\`" >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          mkdir -p image-smoke
+          docker run --rm -u "$(id -u):$(id -g)" \
+            -e SOURCE_COMMIT -e LIVINGPROOF_VERIFIER_VERSION \
+            -v "$PWD/cv:/fixture:ro" -v "$PWD/image-smoke:/out" \
+            --entrypoint /opt/lpl/bin/python "$REF" \
+            /fixture/tools/consumer_smoke.py /out/consumer
 
   hallway-image-pr:
     # PR dry run of the release's per-arch build + verify, natively on each arch. Nothing is
@@ -634,17 +594,6 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
           path: cv
-      - name: Read the image's lock commit
-        id: lock
-        run: |
-          commit=$(sed -n 's/^ARG VERIFICATION_LOCK_COMMIT=//p' cv/Dockerfile)
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          repository: Living-Proof-Labs/livingproof-verification
-          ref: ${{ steps.lock.outputs.commit }}
-          persist-credentials: false
-          path: lpv
       - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
       - name: Build ${{ matrix.platform }} natively and load it (no push, no tag on a registry)
         working-directory: cv
@@ -664,16 +613,17 @@ jobs:
           cat run.log
           if grep -qi 'platform' run.log; then echo "platform warning on run" >&2; exit 1; fi
           [ "$(tail -n1 run.log)" = "$MACHINE" ] || { echo "container is not $MACHINE" >&2; exit 1; }
-      - name: Reproduce stock G1 hallway 12/20 FAIL
-        working-directory: lpv
+      - name: Installed image executes only declared fixture judgments
+        env:
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          set +e
-          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" "$REF" \
-            capability verify run --reporter source verifications/unitree-g1-stock-mujoco-hallway.toml 2>&1 | tee ../verify.log
-          set -e
-          expected='12/20 trials PASS (needs 18), Wilson 95% [0.3866, 0.7812]: FAIL'
-          grep -qF "$expected" ../verify.log || { echo "did not reproduce: $expected" >&2; exit 1; }
-          echo "$ARCH: \`$expected\`" >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          mkdir -p image-smoke
+          docker run --rm -u "$(id -u):$(id -g)" \
+            -e SOURCE_COMMIT -e LIVINGPROOF_VERIFIER_VERSION=dev \
+            -v "$PWD/cv:/fixture:ro" -v "$PWD/image-smoke:/out" \
+            --entrypoint /opt/lpl/bin/python "$REF" \
+            /fixture/tools/consumer_smoke.py /out/consumer
 
   documentation:
     runs-on: ubuntu-24.04
@@ -774,83 +724,64 @@ jobs:
           PREVIEW_URL: ${{ steps.preview.outputs.artifact-url }}
         run: echo "[Manual preview and individual test evidence]($PREVIEW_URL) — 14-day retention. Extract all files and serve docs/html over loopback HTTP; see docs/documentation.md." >> "$GITHUB_STEP_SUMMARY"
   scenario-e2e-plan:
-    # Cases and declaration lines for scenario-e2e, read from .github/scenario-e2e/.
+    # Job ids stay stable for required-check consumers; this is now evaluator-neutral.
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
       cases: ${{ steps.plan.outputs.cases }}
-      evaluators: ${{ steps.plan.outputs.evaluators }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - id: plan
+        run: echo 'cases=["declared-fixture"]' >> "$GITHUB_OUTPUT"
+  scenario-e2e:
+    # No simulator: real isolated fixture package, current public result contract and renderer.
+    needs: scenario-e2e-plan
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        case: ${{ fromJSON(needs.scenario-e2e-plan.outputs.cases) }}
+    steps:
+      - uses: actions/checkout@v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-          sparse-checkout: .github
-      - id: plan
-        run: python3 .github/scripts/check_scenario_e2e.py --plan .github/scenario-e2e >> "$GITHUB_OUTPUT"
-  scenario-e2e:
-    # scenario.yml end to end at this commit (#307), before a release: the copy in this
-    # checkout, not a released tag, with the declaration lines consumers use today. One
-    # walk-hallway run, one walk-corner run and a robot whose manifest does not declare
-    # the scenario, each from a caller lock in .github/scenario-e2e/ (see cases.json).
-    # The locked verifier, its image and the reporter are released refs; the declared
-    # Scenario route and loader come from this commit (scenario.yml's workflow-src).
-    # scenario-e2e-check compares the cards with .github/scenario-e2e/expected.json.
-    needs: scenario-e2e-plan
-    permissions:
-      contents: read
-      pull-requests: write # scenario.yml's comment job declares it; comment: false never writes.
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.scenario-e2e-plan.outputs.cases) }}
-    uses: ./.github/workflows/scenario.yml
-    with:
-      repository: ${{ matrix.repository }}
-      ref: ${{ matrix.ref }}
-      configurations: ${{ matrix.configurations }}
-      verification-lock: ${{ matrix.verification_lock }}
-      verifier-commit: ${{ matrix.verifier_commit }}
-      verifier-image: ${{ matrix.verifier_image }}
-      reporter-image: ${{ matrix.reporter_image }}
-      artifact-prefix: ${{ matrix.artifact_prefix }}
-      check: false
-      comment: false
-      media: true
-      evaluators: ${{ needs.scenario-e2e-plan.outputs.evaluators }}
+          fetch-depth: 0
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+        with:
+          version: '3.54.0'
+      - run: task consumer:smoke
+      - uses: actions/upload-artifact@v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: declared-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            artifacts/consumer/
+            artifacts/consumer.xml
+          if-no-files-found: error
+          retention-days: 14
   scenario-e2e-check:
-    # Fails on a failed scenario.yml job or on any card that is not expected.json's.
     needs: scenario-e2e
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-          sparse-checkout: .github
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@v4.3.0
         with:
-          pattern: scenario-e2e-*-evaluator-results-*
+          name: declared-e2e-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          pattern: scenario-e2e-*-capability-report-*
-          path: artifacts
-      - name: Compare the Scenario cards with expected.json
+      - name: Require successful declared evaluation and individual test evidence
         env:
-          SCENARIO_E2E_RESULT: ${{ needs.scenario-e2e.result }}
+          EXECUTION_RESULT: ${{ needs.scenario-e2e.result }}
         run: |
-          mkdir -p artifacts
-          python3 .github/scripts/check_scenario_e2e.py \
-            --expected .github/scenario-e2e/expected.json \
-            --artifacts artifacts \
-            --result "$SCENARIO_E2E_RESULT"
+          test "$EXECUTION_RESULT" = success
+          python tools/test_results.py --name "Declared evaluator consumer" --path artifacts/consumer.xml --publish-check false
 
   wheel-install:
     name: Install the wheel and verify
@@ -869,13 +800,60 @@ jobs:
           SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           LIVINGPROOF_VERIFIER_VERSION: dev
         run: python3 .github/scripts/check_wheel_install.py
+      # The same image path the tagged release and the PyPI receiver use, without publication.
+      - name: Exercise release assembly and both installed distributions in the shared image
+        run: |
+          export LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)"
+          docker compose -f compose.packaging.yml run --build --rm packaging \
+            bash .github/scripts/build_release_dist.sh 0.0.0 verifier-candidates
+
+  functional-python:
+    name: Functional tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install locked dependencies and run functional tests
+        env:
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          LIVINGPROOF_VERIFIER_VERSION: dev
+        run: |
+          mkdir -p artifacts
+          uv python install "${{ matrix.python }}"
+          interpreter=$(uv python find "${{ matrix.python }}")
+          "$interpreter" -c "import sys; assert sys.version_info[:2] == tuple(int(part) for part in '${{ matrix.python }}'.split('.'))"
+          uv sync --locked --python "${{ matrix.python }}"
+          uv run --locked --no-sync --python "${{ matrix.python }}" pytest tests/test_declared_pipeline.py tests/test_declared_judgments.py tests/test_integrity_real_run_id_attaches.py tests/test_requires_python.py -v --junitxml=artifacts/functional-${{ matrix.python }}.xml
+      - name: Install the wheel into a clean venv and verify
+        env:
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          LIVINGPROOF_VERIFIER_VERSION: dev
+        run: uv run --locked --no-sync --python "${{ matrix.python }}" python .github/scripts/check_wheel_install.py
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: functional-python-${{ matrix.python }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: artifacts/functional-*.xml
+          if-no-files-found: warn
+          retention-days: 14
+
   verification-gate:
     name: Repository verification gate
     # Always runs, so a failed or cancelled job still reports this required check.
     # Only the skips listed per event in ALLOWED_SKIPS pass; every other job must succeed.
     # Adding a verification job to this workflow requires adding it to `needs` here.
     if: always()
-    needs: [devcontainer, verify, real-report-arm64, report, report-results, verifier-image-record, documentation, hallway-image-pr, scenario-e2e-plan, scenario-e2e, scenario-e2e-check, wheel-install]
+    needs: [devcontainer, verify, real-report-arm64, report, report-results, verifier-image-record, documentation, hallway-image-pr, scenario-e2e-plan, scenario-e2e, scenario-e2e-check, wheel-install, functional-python]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: {}
@@ -969,7 +947,7 @@ jobs:
           test "$DEPLOY_RESULT" = success
           test "$RELEASE_TAG" = "v$VERSION"
           test "$COMMIT" = "$GITHUB_SHA"
-      - uses: Living-Proof-Labs/.github/actions/post-release-check@v1.6.5
+      - uses: Living-Proof-Labs/.github/actions/post-release-check@v1.7.1
         with:
           version: ${{ needs.release.outputs.version }}
           commit: ${{ needs.release.outputs.commit }}

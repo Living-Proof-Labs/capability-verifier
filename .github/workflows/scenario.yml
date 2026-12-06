@@ -1,62 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Reusable scenario verification for one robot repository.
-# walk-hallway.yml is the wrapper existing callers use; this file is the run.
-#   check (lint, profiles, robot tests) | plan (lock -> matrix, repin --check) -> evidence
-#   (livingproof_sim_mujoco.evidence on the robot's adapter) ->
-#   verify (this verifier at the lock's commit; grades and writes the bundle) and, in parallel,
-#   scenario-evaluator (its own result files, one artifact) ->
-#   media (MCAP for every trial, video for the first PASS and FAIL trial, named artifacts and
-#   their URLs) -> report (collects this configuration's evaluator-results onto the bundle,
-#   copies each cited thresholds.json into the uploaded report after checking its sha256,
-#   then the reporter image renders the bundle 1.1.0 decisions;
-#   it never grades; with the run and artifact links) ->
-#   comment (reporter image `comment`).
-# Every ref comes from one verification lock, including the scenario and the world.
-# When the caller passes verification-lock (a livingproof-verification-lock/0.2.0 path in the
-# caller repository), that lock is the only source even if the robot commit also has
-# verification.lock.json: the verifier checkout, verifier image and digest, scenario-evaluator
-# pin, reporter, plan, world, configuration and evidence. The job logs EVIDENCE_SOURCE: caller
-# and the sha256 of the robot file it replaced, or that the robot commit has no lock. When the
-# input is empty and the robot commit has verification.lock.json, that file stays the only
-# source (the v1.18.0 path). Nothing is pinned in this file.
-# Optional input `evaluators` is newline-separated declaration lines
-# `<owner>/<repo>@<ref>/<path>.json`. `ref` is a release tag `vMAJOR.MINOR.PATCH`
-# (peeled to a commit; a branch of the same name is refused) or a 40-character
-# commit. Blank lines and lines starting with `#` are ignored. Empty, the
-# default, runs no evaluators in this workflow and writes no Run Integrity
-# card and no Scenario card. A non-empty value with no declaration lines, or a
-# line outside that grammar, fails scenario-evaluator and scenario-media and
-# names the expected line. When a line declares a scenario evaluator and the
-# evidence is walk-hallway, scenario-evaluator and scenario-media run that
-# line through `python -m capability_verifier.evaluators` and do not run the
-# hardcoded tools. They pass the catalog fetched into this checkout as
-# --specs-root, because the loader package is the workflow-src checkout. route
-# prints `declared`, `wrapper`, or `skip`; any other output fails the step. A
-# world-graded scenario keeps those tools. A declaration with no Scenario
-# line, or an empty input, skips both jobs and writes no Scenario card. Other
-# kinds are still run by the caller, not by this workflow.
-# Optional inputs verifier-commit, verifier-image, reporter-image and evaluator-commit
-# supply a commit or image ref the caller resolved from a release tag. Empty leaves
-# the lock field unchanged. A set input replaces that field after a strict check.
-# If the lock field is present and different, the plan fails: the lock is stale.
-# A capability FAIL is the result, not a CI failure. Evidence exit 4 means
-# livingproof-sim-mujoco wrote the manifest and identical trials disagreed. That step
-# continues only when the manifest records a test-system reproducibility finding.
-# Verify prints the summary, then this workflow exits 4 when that finding is present,
-# including when the locked verifier itself returns 0. Any other non-zero evidence
-# exit fails that job, so verify does not run. One call = one robot lock, so a
-# cross-robot compare fans out by calling walk-hallway.yml once per robot repository
-# and merging the verified-* bundles it uploads.
-#
-# Robot repository contract: pins.json, tests/, and a pyproject.toml with the runner source
-# and `[tool.livingproof] adapter = "<module>:<object>"` (a livingproof_sim_mujoco.evidence
-# Robot adapter). verification.lock.json stays on commits that still publish it. CI needs
-# no robot Taskfile targets.
-#
-#   jobs:
-#     verify:
-#       uses: Living-Proof-Labs/capability-verifier/.github/workflows/walk-hallway.yml@<commit>
-#       permissions: {contents: read, pull-requests: write}
+# Only declared evaluators make judgments. Empty declarations produce no grade.
 name: scenario
 on:
   workflow_call:
@@ -94,7 +38,7 @@ on:
       verifier-image:
         description: >-
           Optional verifier image ref resolved from the release tag:
-          ghcr.io/living-proof-labs/capability-verifier-hallway:<semver>@sha256:<64 hex>.
+          ghcr.io/living-proof-labs/capability-verifier:<semver>@sha256:<64 hex>.
           Empty keeps the lock. When the lock ref is present and different, the plan fails.
         type: string
         default: ''
@@ -103,13 +47,6 @@ on:
           Optional reporter image ref resolved from the release tag:
           ghcr.io/living-proof-labs/livingproof-capability-report image, tag <semver>, digest sha256:<64 hex>.
           Empty keeps the lock. When the lock ref is present and different, the plan fails.
-        type: string
-        default: ''
-      evaluator-commit:
-        description: >-
-          Optional evaluators.livingproof-evaluator-scenario.commit resolved from
-          the release tag (40 lowercase hexadecimal characters). Empty keeps the
-          lock. When the lock commit is present and different, the plan fails.
         type: string
         default: ''
       artifact-prefix:
@@ -132,22 +69,7 @@ on:
         type: boolean
         default: true
       evaluators:
-        description: >-
-          Newline-separated declaration lines, owner/repo@ref/path.json.
-          ref is a release tag vMAJOR.MINOR.PATCH or a 40-character hexadecimal
-          commit. Blank lines and lines starting with # are ignored. Empty,
-          the default, runs no evaluators in this workflow and writes no Run
-          Integrity card and no Scenario card. A non-empty value with no
-          declaration lines, or a line outside that grammar, fails
-          scenario-evaluator and scenario-media and names the expected line.
-          When a line declares a scenario evaluator and the evidence is
-          walk-hallway, this workflow runs that line through
-          python -m capability_verifier.evaluators and does not run the
-          hardcoded scenario tools. route prints declared, wrapper, or skip;
-          any other output fails those steps. A world-graded scenario keeps
-          those tools. A declaration with no Scenario line skips those jobs'
-          tools and writes no Scenario card. Other kinds are still run by the
-          caller.
+        description: Newline-separated immutable evaluator declarations. Empty runs none.
         type: string
         default: ''
     outputs:
@@ -216,13 +138,9 @@ jobs:
       verifier-version: ${{ steps.lock.outputs.verifier-version }}
       reporter-image: ${{ steps.lock.outputs.reporter-image }}
       verifier-image: ${{ steps.lock.outputs.verifier-image }}
-      evaluator-repository: ${{ steps.lock.outputs.evaluator-repository }}
-      evaluator-commit: ${{ steps.lock.outputs.evaluator-commit }}
-      evaluator-tag: ${{ steps.lock.outputs.evaluator-tag }}
       verifier-commit-source: ${{ steps.lock.outputs.verifier-commit-source }}
       verifier-image-source: ${{ steps.lock.outputs.verifier-image-source }}
       reporter-image-source: ${{ steps.lock.outputs.reporter-image-source }}
-      evaluator-commit-source: ${{ steps.lock.outputs.evaluator-commit-source }}
       media-capable: ${{ steps.capability.outputs.media-capable }}
       bundle-version: ${{ steps.capability.outputs.bundle-version }}
     steps:
@@ -298,7 +216,6 @@ jobs:
           RESOLVED_VERIFIER_COMMIT: ${{ inputs.verifier-commit }}
           RESOLVED_VERIFIER_IMAGE: ${{ inputs.verifier-image }}
           RESOLVED_REPORTER_IMAGE: ${{ inputs.reporter-image }}
-          RESOLVED_EVALUATOR_COMMIT: ${{ inputs.evaluator-commit }}
         run: |
           # Evaluator pins live on the selected lock. The caller copy keeps the 0.2.0
           # evaluators field. A caller-verification.lock.json committed in the robot
@@ -338,28 +255,23 @@ jobs:
           verifier_commit=
           verifier_image=
           reporter_image=
-          evaluator_commit=
           verifier_commit_source=
           verifier_image_source=
           reporter_image_source=
-          evaluator_commit_source=
           while IFS= read -r line; do
             case $line in
               verifier-commit=*) verifier_commit=${line#verifier-commit=} ;;
               verifier-image=*) verifier_image=${line#verifier-image=} ;;
               reporter-image=*) reporter_image=${line#reporter-image=} ;;
-              evaluator-commit=*) evaluator_commit=${line#evaluator-commit=} ;;
               verifier-commit-source=*) verifier_commit_source=${line#verifier-commit-source=} ;;
               verifier-image-source=*) verifier_image_source=${line#verifier-image-source=} ;;
               reporter-image-source=*) reporter_image_source=${line#reporter-image-source=} ;;
-              evaluator-commit-source=*) evaluator_commit_source=${line#evaluator-commit-source=} ;;
             esac
           done < "$resolved_out"
           rm -f "$resolved_out"
           echo "pin source verifier-commit=$verifier_commit_source"
           echo "pin source verifier-image=$verifier_image_source"
           echo "pin source reporter-image=$reporter_image_source"
-          echo "pin source evaluator-commit=$evaluator_commit_source"
           {
             echo "configurations=$configurations"
             echo "verifier-repository=$(jq -r '.releases.verifier.repository' verification.lock.json)"
@@ -367,13 +279,9 @@ jobs:
             echo "verifier-version=$(jq -r '.releases.verifier.tag | ltrimstr("v")' verification.lock.json)"
             echo "verifier-image=$verifier_image"
             echo "reporter-image=$reporter_image"
-            echo "evaluator-repository=$(jq -r '(.evaluators // {})["livingproof-evaluator-scenario"].repository // empty' "$pin")"
-            echo "evaluator-commit=$evaluator_commit"
-            echo "evaluator-tag=$(jq -r '(.evaluators // {})["livingproof-evaluator-scenario"].tag // empty' "$pin")"
             echo "verifier-commit-source=$verifier_commit_source"
             echo "verifier-image-source=$verifier_image_source"
             echo "reporter-image-source=$reporter_image_source"
-            echo "evaluator-commit-source=$evaluator_commit_source"
           } >> "$GITHUB_OUTPUT"
       - name: Media and bundle capability from the locks
         # Media needs runner >= 1.6.0 with mcap and reporter >= 1.11.0; robots still on runner
@@ -430,26 +338,11 @@ jobs:
       - name: Every ref is a released tag
         env:
           EVIDENCE_SOURCE: ${{ steps.evidence-inputs.outputs.source || steps.robot-lock.outputs.source }}
-          EVALUATOR_REPOSITORY: ${{ steps.lock.outputs.evaluator-repository }}
-          EVALUATOR_COMMIT: ${{ steps.lock.outputs.evaluator-commit }}
-          EVALUATOR_TAG: ${{ steps.lock.outputs.evaluator-tag }}
         run: |
           if [ "$EVIDENCE_SOURCE" = "caller" ]; then
             python3 verifier/src/capability_verifier/repin.py --root robot --lock caller-verification.lock.json --check
           else
             python3 verifier/src/capability_verifier/repin.py --root robot --check
-          fi
-          if [ -n "${EVALUATOR_COMMIT:-}" ]; then
-            if [ -d workflow-src/src ]; then
-              pin_src=workflow-src/src
-            else
-              pin_src=verifier/src
-            fi
-            PYTHONPATH="$pin_src" python3 -m capability_verifier.evaluator_pin \
-              --repository "$EVALUATOR_REPOSITORY" \
-              --tag "$EVALUATOR_TAG" \
-              --commit "$EVALUATOR_COMMIT" \
-              --verifier verifier
           fi
   evidence:
     needs: plan
@@ -542,8 +435,6 @@ jobs:
           VERIFIER_IMAGE_SOURCE: ${{ needs.plan.outputs.verifier-image-source }}
           REPORTER_IMAGE: ${{ needs.plan.outputs.reporter-image }}
           REPORTER_IMAGE_SOURCE: ${{ needs.plan.outputs.reporter-image-source }}
-          EVALUATOR_COMMIT: ${{ needs.plan.outputs.evaluator-commit }}
-          EVALUATOR_COMMIT_SOURCE: ${{ needs.plan.outputs.evaluator-commit-source }}
         run: python3 -m capability_verifier.resolved_pins --record verification.lock.json
       - name: Workflow source for the verifier image record
         # The recording script comes from the commit of this workflow, not from the image
@@ -755,36 +646,14 @@ jobs:
           path: evidence
       - name: Scenario catalog from the declared lock
         run: uv run --no-sync python tools/fetch_hallway_specs.py --from evidence/manifest.json
-      - name: Assess every trial (bundle 1.1.0 also carries the verifier's decisions)
-        # The locked verifier writes the summary. This step then exits 4 when the
-        # manifest carries a test-system finding, including when that verifier returns 0.
-        # A non-zero verifier exit is kept. The upload below keeps the written record.
+      - name: Run only declared evaluators
         env:
-          BUNDLE_VERSION: ${{ needs.plan.outputs.bundle-version }}
+          EVALUATORS: ${{ inputs.evaluators }}
+          SOURCE_COMMIT: ${{ needs.plan.outputs.verifier-commit }}
         run: |
-          set +e
-          PYTHONPATH=src uv run --no-sync python tools/verify_hallway.py --declared --bundle-version "$BUNDLE_VERSION" evidence/manifest.json verified
-          code=$?
-          set -e
-          if [ "$code" -ne 0 ]; then
-            exit "$code"
-          fi
-          if python3 - evidence/manifest.json <<'PY'
-          import json, sys
-          try:
-              doc = json.load(open(sys.argv[1]))
-          except (OSError, ValueError):
-              sys.exit(1)
-          trials = doc.get("trials") if isinstance(doc, dict) else None
-          record = trials.get("reproducibility") if isinstance(trials, dict) else None
-          finding = record.get("finding") if isinstance(record, dict) else None
-          sys.exit(0 if isinstance(finding, dict) and finding.get("kind") == "test-system" else 1)
-          PY
-          then
-            echo "test-system reproducibility finding is on the record; exiting 4" >&2
-            exit 4
-          fi
-          exit 0
+          printf '%s\n' "$EVALUATORS" > evaluators.txt
+          PYTHONPATH=src uv run --no-sync python -m capability_verifier.run evidence/manifest.json verified \
+            --report-bundle --evaluators evaluators.txt --specs-root .specs-hallway --worlds-root .worlds
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -792,396 +661,6 @@ jobs:
           path: verified/
           retention-days: 30
           if-no-files-found: error
-  scenario-evaluator:
-    # Parallel with verify. Writes only this evaluator's result files.
-    # An empty evaluators input writes no Scenario card; the lock pin alone
-    # is not a declaration (it is used only when route returns wrapper).
-    needs: [plan, evidence]
-    if: ${{ !cancelled() && needs.evidence.result == 'success' && inputs.evaluators != '' }}
-    runs-on: ubuntu-24.04
-    container:
-      image: ${{ needs.plan.outputs.verifier-image }}
-      options: --user root
-    strategy:
-      fail-fast: false
-      matrix:
-        configuration: ${{ fromJSON(needs.plan.outputs.configurations) }}
-    steps:
-      - name: Capability verifier at the locked release
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: ${{ needs.plan.outputs.verifier-repository }}
-          ref: ${{ needs.plan.outputs.verifier-commit }}
-          persist-credentials: false
-      - if: needs.plan.outputs.verifier-image == ''
-        run: python3 -m pip install --user uv==0.13.6
-      - run: uv sync --locked
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: ${{ inputs.artifact-prefix }}evidence-${{ matrix.configuration }}
-          path: evidence
-      - name: Scenario catalog from the declared lock
-        run: uv run --no-sync python tools/fetch_hallway_specs.py --from evidence/manifest.json
-      - name: Scenario evaluator package at the locked pin
-        if: needs.plan.outputs.evaluator-commit != ''
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: ${{ needs.plan.outputs.evaluator-repository }}
-          ref: ${{ needs.plan.outputs.evaluator-commit }}
-          path: evaluator
-          persist-credentials: false
-      - name: Workflow source for the evaluator pin
-        if: needs.plan.outputs.evaluator-commit != '' || inputs.evaluators != ''
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: workflow-src
-          persist-credentials: false
-      - name: Scenario evaluator, one result file per trial
-        env:
-          EVALUATORS: ${{ inputs.evaluators }}
-          EVALUATOR_REPOSITORY: ${{ needs.plan.outputs.evaluator-repository }}
-          EVALUATOR_COMMIT: ${{ needs.plan.outputs.evaluator-commit }}
-          EVALUATOR_TAG: ${{ needs.plan.outputs.evaluator-tag }}
-        run: |
-          # A declared walk-hallway scenario evaluator is the loader. route prints
-          # declared, wrapper, or skip; any other output fails this step. A
-          # world-graded scenario is wrapper. No Scenario line is skip: no card.
-          # An invalid or comments-only evaluators file fails here, with route's
-          # refusal. An empty evaluators input never reaches this step.
-          mode=skip
-          if [ -n "$EVALUATORS" ]; then
-            if [ -d workflow-src/src ]; then
-              route_src=workflow-src/src
-            else
-              route_src=src
-            fi
-            printf '%s\n' "$EVALUATORS" > evaluators.txt
-            mode=$(PYTHONPATH="$route_src" uv run --no-sync python -m capability_verifier.evaluators route \
-              --lines evaluators.txt \
-              --evidence-manifest evidence/manifest.json)
-          fi
-          if [ "$mode" = declared ]; then
-            # declared-scenario-evaluator
-            mkdir -p "${RUNNER_TEMP:-/tmp}/scenario-evaluator-work"
-            PYTHONPATH="$route_src" uv run --no-sync python -m capability_verifier.evaluators run \
-              --lines evaluators.txt \
-              --kind scenario \
-              --phase trial \
-              --specs-root .specs-hallway \
-              --evidence-manifest evidence/manifest.json \
-              --out evaluator-results \
-              --work "${RUNNER_TEMP:-/tmp}/scenario-evaluator-work"
-          elif [ "$mode" = wrapper ]; then
-            # wrapper-scenario-evaluator
-          # The tool is the one in the verifier checkout named by the selected lock.
-          # The package import is that lock's evaluator pin when it has one; a robot
-          # lock with no evaluators field keeps the package from that verifier checkout.
-          # evaluator/src is imported ahead of either environment's installed copy, and
-          # the checkout's own dependencies are installed before that import.
-          if [ -n "$EVALUATOR_COMMIT" ]; then
-            if [ -d workflow-src/src ]; then
-              pin_src=workflow-src/src
-            else
-              pin_src=src
-            fi
-            # actions/checkout fetched the locked commit shallow and tagless, which hatch-vcs
-            # builds as 0.1.dev1. --checkout fetches the locked tag into it once it is
-            # checked against the locked commit, so the build reads the release version.
-            release=$(PYTHONPATH="$pin_src" python3 -m capability_verifier.evaluator_pin \
-              --repository "$EVALUATOR_REPOSITORY" \
-              --tag "$EVALUATOR_TAG" \
-              --commit "$EVALUATOR_COMMIT" \
-              --verifier . \
-              --checkout evaluator)
-            uv sync --locked --directory evaluator
-            eval_site=$(evaluator/.venv/bin/python -c 'import site; print(next(p for p in site.getsitepackages() if p.endswith("site-packages")))')
-            export PYTHONPATH="evaluator/src:${eval_site}:src"
-            imported=$(uv run --no-sync python -c 'import livingproof_evaluator_scenario as package; print(package.__file__)')
-            case "$imported" in
-              */evaluator/src/livingproof_evaluator_scenario/*) ;;
-              *)
-                echo "livingproof_evaluator_scenario imported from ${imported}, not evaluator/src" >&2
-                exit 1
-                ;;
-            esac
-            # The version the evaluator writes into each result (importlib.metadata).
-            reported=$(uv run --no-sync python -c 'import importlib.metadata as m; print(m.version("livingproof-evaluator-scenario"))')
-            if [ "$reported" != "$release" ]; then
-              echo "livingproof-evaluator-scenario reports ${reported}, not the locked ${EVALUATOR_TAG}" >&2
-              exit 1
-            fi
-            uv run --no-sync python tools/run_scenario_evaluator.py \
-              evidence/manifest.json evaluator-results/livingproof-scenario
-          else
-            PYTHONPATH=src uv run --no-sync python tools/run_scenario_evaluator.py \
-              evidence/manifest.json evaluator-results/livingproof-scenario
-          fi
-          elif [ "$mode" = skip ]; then
-            # skip-scenario-evaluator
-            mkdir -p evaluator-results
-            printf '%s\n' 'no scenario evaluator declared' \
-              > evaluator-results/NO-SCENARIO-RESULTS.txt
-          else
-            printf 'unknown route mode: "%s" (expected declared, wrapper, or skip)\n' "$mode" >&2
-            exit 1
-          fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: ${{ inputs.artifact-prefix }}evaluator-results-livingproof-scenario-${{ matrix.configuration }}
-          path: evaluator-results/
-          retention-days: 30
-          if-no-files-found: error
-  scenario-media:
-    # The scenario evaluator on the run's recordings: each trial's MCAP, read through its binding.
-    # Needs the media job's artifact, so it runs after media and never holds up the report. The
-    # evaluator resolves every limit from the run manifest; nothing here passes one. A limit the
-    # manifest cannot give leaves its step NOT_EVALUATED. The pinned evaluator must have the media
-    # runner (livingproof-evaluator-scenario v1.5.0 or later); an older pin leaves a note instead.
-    needs: [plan, evidence, media]
-    # The declared path (inputs.evaluators) must run without the lock pin. A
-    # lock pin alone is not a Scenario declaration and does not start this job.
-    # An empty evaluators input skips this job and writes no Scenario card.
-    if: ${{ !cancelled() && needs.evidence.result == 'success' && inputs.evaluators != '' }}
-    runs-on: ubuntu-24.04
-    # The report waits for this job, so a hang (for example in uv sync) must not hold it for the
-    # 6-hour default.
-    timeout-minutes: 30
-    container:
-      image: ${{ needs.plan.outputs.verifier-image }}
-      options: --user root
-    strategy:
-      fail-fast: false
-      matrix:
-        configuration: ${{ fromJSON(needs.plan.outputs.configurations) }}
-    steps:
-      - name: Capability verifier at the locked release
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: ${{ needs.plan.outputs.verifier-repository }}
-          ref: ${{ needs.plan.outputs.verifier-commit }}
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: ${{ inputs.artifact-prefix }}evidence-${{ matrix.configuration }}
-          path: evidence
-      - name: Unsupported run, no media (before any tool)
-        # scenario_supported unmet and no trials: no recording exists, so no tool runs. The
-        # note is scenario-evaluator's, so an unsupported run finishes both jobs the same way
-        # (#307). Stdlib python3 only, so it works with any locked verifier. Every later step
-        # but the checkouts and the upload is skipped. An unreadable manifest fails the job.
-        id: unsupported
-        run: |
-          python3 - <<'PY'
-          import json, os, sys
-          from pathlib import Path
-          try:
-              manifest = json.loads(Path("evidence/manifest.json").read_text(encoding="utf-8"))
-          except (OSError, ValueError) as exc:
-              sys.exit(f"could not read evidence/manifest.json: {exc}")
-          if not isinstance(manifest, dict):
-              sys.exit("evidence/manifest.json is not an object")
-          preconditions = manifest.get("preconditions")
-          unmet = isinstance(preconditions, list) and any(
-              isinstance(item, dict)
-              and item.get("name") == "scenario_supported"
-              and item.get("required", True) is not False
-              and item.get("met") is False
-              for item in preconditions
-          )
-          trials = manifest.get("trials")
-          results = trials.get("results") if isinstance(trials, dict) else None
-          unsupported = unmet and results == []
-          if unsupported:
-              out = Path("evaluator-results/livingproof-scenario-media")
-              out.mkdir(parents=True, exist_ok=True)
-              note = out / "UNSUPPORTED.txt"
-              note.write_text("no trial: precondition scenario_supported unmet\n", encoding="utf-8")
-              print(f"{note}: no trial: precondition scenario_supported unmet")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
-              handle.write(f"unsupported={str(unsupported).lower()}\n")
-          PY
-      - if: needs.plan.outputs.verifier-image == '' && steps.unsupported.outputs.unsupported != 'true'
-        run: python3 -m pip install --user uv==0.13.6
-      - if: steps.unsupported.outputs.unsupported != 'true'
-        run: uv sync --locked
-      - name: Download the media job's artifact
-        # A missing artifact after a successful media job fails the download.
-        if: ${{ needs.media.result != 'skipped' && steps.unsupported.outputs.unsupported != 'true' }}
-        continue-on-error: ${{ needs.media.result != 'success' }}
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: ${{ inputs.artifact-prefix }}mcap-${{ matrix.configuration }}
-          path: media
-      - name: Scenario catalog from the declared lock
-        if: steps.unsupported.outputs.unsupported != 'true'
-        run: uv run --no-sync python tools/fetch_hallway_specs.py --from evidence/manifest.json
-      - name: Scenario evaluator package at the locked pin
-        if: needs.plan.outputs.evaluator-commit != ''
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: ${{ needs.plan.outputs.evaluator-repository }}
-          ref: ${{ needs.plan.outputs.evaluator-commit }}
-          path: evaluator
-          persist-credentials: false
-      - name: Workflow source for the evaluator pin
-        if: needs.plan.outputs.evaluator-commit != '' || inputs.evaluators != ''
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: workflow-src
-          persist-credentials: false
-      - name: Scenario evaluator on the recordings
-        if: steps.unsupported.outputs.unsupported != 'true'
-        env:
-          EVALUATORS: ${{ inputs.evaluators }}
-          EVALUATOR_REPOSITORY: ${{ needs.plan.outputs.evaluator-repository }}
-          EVALUATOR_COMMIT: ${{ needs.plan.outputs.evaluator-commit }}
-          EVALUATOR_TAG: ${{ needs.plan.outputs.evaluator-tag }}
-        run: |
-          # A declared walk-hallway scenario evaluator is the loader. route prints
-          # declared, wrapper, or skip; any other output fails this step. The
-          # media process runs only when a world document is present. Walk-hallway
-          # has none, so this phase writes no media result. A world-graded
-          # scenario is wrapper and needs evaluator-commit; without the pin this
-          # step fails rather than skipping the job. A wrapper run with no world
-          # document and no pin writes a note and exits 0. A declaration with no
-          # Scenario line is skip and writes no media card. The world check exits
-          # 10 for a world document and 11 for none; any other outcome (an
-          # unreadable manifest, or python3 that cannot import the package)
-          # fails the job rather than writing the note. An invalid or
-          # comments-only evaluators file fails here, with route's refusal. An
-          # empty evaluators input never reaches this step.
-          mode=skip
-          if [ -n "$EVALUATORS" ]; then
-            if [ -d workflow-src/src ]; then
-              route_src=workflow-src/src
-            else
-              route_src=src
-            fi
-            printf '%s\n' "$EVALUATORS" > evaluators.txt
-            mode=$(PYTHONPATH="$route_src" uv run --no-sync python -m capability_verifier.evaluators route \
-              --lines evaluators.txt \
-              --evidence-manifest evidence/manifest.json)
-          fi
-          if [ "$mode" = declared ]; then
-            # declared-scenario-media
-            mkdir -p media
-            mkdir -p "${RUNNER_TEMP:-/tmp}/scenario-media-work"
-            PYTHONPATH="$route_src" uv run --no-sync python -m capability_verifier.evaluators run \
-              --lines evaluators.txt \
-              --kind scenario \
-              --phase media \
-              --specs-root .specs-hallway \
-              --evidence-manifest evidence/manifest.json \
-              --media-dir media \
-              --out evaluator-results \
-              --work "${RUNNER_TEMP:-/tmp}/scenario-media-work"
-          elif [ "$mode" = wrapper ]; then
-            # wrapper-scenario-media
-            if [ -z "$EVALUATOR_COMMIT" ]; then
-              if [ -d workflow-src/src ]; then
-                world_src=workflow-src/src
-              else
-                world_src=src
-              fi
-              set +e
-              PYTHONPATH="$world_src" python3 -c "$(printf '%s\n' \
-                'import json, sys' \
-                'from pathlib import Path' \
-                'try:' \
-                '    from capability_verifier.scenario_parameters import uses_world' \
-                'except ImportError as exc:' \
-                '    print("could not import uses_world:", exc, file=sys.stderr)' \
-                '    raise SystemExit(2)' \
-                'try:' \
-                '    manifest = json.loads(Path("evidence/manifest.json").read_text(encoding="utf-8"))' \
-                'except Exception as exc:' \
-                '    print("could not read evidence/manifest.json:", exc, file=sys.stderr)' \
-                '    raise SystemExit(2)' \
-                'if not isinstance(manifest, dict):' \
-                '    print("evidence/manifest.json is not an object", file=sys.stderr)' \
-                '    raise SystemExit(2)' \
-                'try:' \
-                '    world = uses_world(manifest)' \
-                'except Exception as exc:' \
-                '    print("could not tell whether the evidence has a world document:", exc, file=sys.stderr)' \
-                '    raise SystemExit(2)' \
-                'raise SystemExit(10 if world else 11)')"
-              status=$?
-              set -e
-              case "$status" in
-                10)
-                  printf 'wrapper scenario-media needs evaluator-commit; a world-graded scenario cannot run without the lock pin\n' >&2
-                  exit 1
-                  ;;
-                11)
-                  mkdir -p evaluator-results/livingproof-scenario-media
-                  printf '%s\n' 'no world document, so no media run' \
-                    > evaluator-results/livingproof-scenario-media/NO-MEDIA-RESULTS.txt
-                  printf 'evaluator-results/livingproof-scenario-media/NO-MEDIA-RESULTS.txt: no world document, so no media run\n'
-                  exit 0
-                  ;;
-                *)
-                  printf 'could not tell whether the evidence has a world document (exit %s)\n' "$status" >&2
-                  exit 1
-                  ;;
-              esac
-            fi
-          mkdir -p media
-          if [ -d workflow-src/src ]; then
-            pin_src=workflow-src/src
-          else
-            pin_src=src
-          fi
-          # actions/checkout fetched the locked commit shallow and tagless, which hatch-vcs
-          # builds as 0.1.dev1. --checkout fetches the locked tag into it once it is
-          # checked against the locked commit, so the build reads the release version.
-          release=$(PYTHONPATH="$pin_src" python3 -m capability_verifier.evaluator_pin \
-            --repository "$EVALUATOR_REPOSITORY" \
-            --tag "$EVALUATOR_TAG" \
-            --commit "$EVALUATOR_COMMIT" \
-            --verifier . \
-            --checkout evaluator)
-          uv sync --locked --directory evaluator
-          eval_site=$(evaluator/.venv/bin/python -c 'import site; print(next(p for p in site.getsitepackages() if p.endswith("site-packages")))')
-          export PYTHONPATH="evaluator/src:${eval_site}:src"
-          imported=$(uv run --no-sync python -c 'import livingproof_evaluator_scenario as package; print(package.__file__)')
-          case "$imported" in
-            */evaluator/src/livingproof_evaluator_scenario/*) ;;
-            *)
-              echo "livingproof_evaluator_scenario imported from ${imported}, not evaluator/src" >&2
-              exit 1
-              ;;
-          esac
-          # The version the evaluator writes into each result (importlib.metadata).
-          reported=$(uv run --no-sync python -c 'import importlib.metadata as m; print(m.version("livingproof-evaluator-scenario"))')
-          if [ "$reported" != "$release" ]; then
-            echo "livingproof-evaluator-scenario reports ${reported}, not the locked ${EVALUATOR_TAG}" >&2
-            exit 1
-          fi
-          uv run --no-sync python tools/run_scenario_media.py \
-            evidence/manifest.json media evaluator-results/livingproof-scenario-media \
-            --identity "git+https://github.com/${EVALUATOR_REPOSITORY}@${EVALUATOR_COMMIT}"
-          elif [ "$mode" = skip ]; then
-            # skip-scenario-media
-            mkdir -p evaluator-results
-            printf '%s\n' 'no scenario evaluator declared' \
-              > evaluator-results/NO-SCENARIO-RESULTS.txt
-          else
-            printf 'unknown route mode: "%s" (expected declared, wrapper, or skip)\n' "$mode" >&2
-            exit 1
-          fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: ${{ inputs.artifact-prefix }}evaluator-results-livingproof-scenario-media-${{ matrix.configuration }}
-          path: evaluator-results/
-          retention-days: 30
-          if-no-files-found: ignore
   media:
     # Recordings for links, never a grade: every trial is re-run and must hash to its evidence.
     needs: [plan, verify]
@@ -1276,8 +755,6 @@ jobs:
           VERIFIER_IMAGE_SOURCE: ${{ needs.plan.outputs.verifier-image-source }}
           REPORTER_IMAGE: ${{ needs.plan.outputs.reporter-image }}
           REPORTER_IMAGE_SOURCE: ${{ needs.plan.outputs.reporter-image-source }}
-          EVALUATOR_COMMIT: ${{ needs.plan.outputs.evaluator-commit }}
-          EVALUATOR_COMMIT_SOURCE: ${{ needs.plan.outputs.evaluator-commit-source }}
         run: python3 -m capability_verifier.resolved_pins --record verification.lock.json
       - if: needs.plan.outputs.verifier-image == ''
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libosmesa6
@@ -1307,7 +784,7 @@ jobs:
         env:
           ADAPTER: ${{ steps.adapter.outputs.ref }}
         run: |
-          uv run --no-sync python -m livingproof_sim_mujoco.media "$ADAPTER" "$CONFIGURATION" evidence verified/verification.json media
+          uv run --no-sync python -m livingproof_sim_mujoco.media "$ADAPTER" "$CONFIGURATION" evidence verified/media-selection.json media
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os, sys
           doc = json.load(open("media/media.json"))
@@ -1440,11 +917,9 @@ jobs:
           retention-days: 30
           if-no-files-found: error
   report:
-    # Runs without links when media is off or failed; links never change a decision.
-    # scenario-evaluator must succeed when a Scenario evaluator was declared.
-    # An empty evaluators input skips that job and the report still runs.
-    needs: [plan, verify, scenario-evaluator, scenario-media, media]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.scenario-evaluator.result == 'success' || (needs.scenario-evaluator.result == 'skipped' && inputs.evaluators == '')) }}
+    # Render only after input validation and every declared evaluator succeeded.
+    needs: [plan, verify, media]
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -1458,44 +933,16 @@ jobs:
           name: ${{ inputs.artifact-prefix }}verified-${{ matrix.configuration }}
           path: verified
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          pattern: ${{ inputs.artifact-prefix }}evaluator-results-*-${{ matrix.configuration }}
-          path: evaluator-results
-      # The collector is run from this workflow's own repository at this workflow's own commit
-      # (standard library only), not from a copy kept in this file. A collector change is then
-      # a change to src/capability_verifier/collect.py alone; it needs no workflow edit.
-      - name: Workflow source (the collector)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: workflow-src
-          persist-credentials: false
-      - name: Append each evaluator's result documents
-        env:
-          # Named in the failure when no result reaches this configuration's bundle.
-          EVALUATOR_RESULTS_PATTERN: ${{ inputs.artifact-prefix }}evaluator-results-*-${{ matrix.configuration }}
-        run: |
-          if [ ! -f verified/bundle/manifest.json ]; then
-            exit 0
-          fi
-          python3 workflow-src/src/capability_verifier/collect.py verified/bundle/manifest.json evaluator-results reports
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         if: needs.media.result == 'success'
         with:
           name: ${{ inputs.artifact-prefix }}links-${{ matrix.configuration }}
           path: links
       - name: Validate, then render the verifier's decisions (a capability FAIL exits 0)
         run: |
-          if [ -f verified/reports/report.json ]; then
-            mkdir -p reports
-            cp -a verified/reports/. reports/
-            (cd reports && sha256sum -c SHA256SUMS)
-            exit 0
-          fi
           livingproof-capability-report --version
           livingproof-capability-report validate verified/bundle/manifest.json
           mkdir -p reports
+          if [ -d verified/reports ]; then cp -a verified/reports/. reports/; fi
           set --
           if [ -f links/evidence-links.json ]; then set -- --evidence-links links/evidence-links.json; fi
           # Markdown and HTML are rendered from the bundle manifest, with the same
@@ -1508,8 +955,7 @@ jobs:
           livingproof-capability-report render verified/bundle/manifest.json "$@" --format markdown -o reports/report.md
           livingproof-capability-report render verified/bundle/manifest.json "$@" --format html -o reports/report.html
           livingproof-capability-report render reports/report.json > reports/report.txt
-          (cd reports && sha256sum report.* > SHA256SUMS)
-          (cd reports && find . -type f -name thresholds.json -print | sed 's#^\./##' | LC_ALL=C sort | while IFS= read -r file; do sha256sum "$file" >> SHA256SUMS; done)
+          (cd reports && find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ${{ inputs.artifact-prefix }}capability-report-${{ matrix.configuration }}

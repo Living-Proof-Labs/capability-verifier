@@ -32,12 +32,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import jsonschema
-from referencing import Registry, Resource
-from referencing.exceptions import Unretrievable
-from referencing.jsonschema import DRAFT202012
+from referencing import Registry
 
-from capability_verifier import collect
-from capability_verifier.evaluator_contract import CONTRACT
+from capability_verifier import collect, evaluator_schemas
 from capability_verifier.repin import resolve as resolve_tag
 
 LINE = re.compile(
@@ -51,11 +48,10 @@ _PROVENANCE_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-
 _PROVENANCE_TAG = re.compile(r"^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$")
 # Longer names first so {result_dir} is not read as {result}.
 _TOKEN = re.compile(
-    r"\{(evidence_manifest|media_dir|result_dir|thresholds|world|identity|result)\}"
+    r"\{(evidence_manifest|media_dir|result_dir|thresholds|worlds_root|specs_root|world|identity|result)\}"
 )
 _RESULT_FORMAT = re.compile(r"^livingproof-evaluator-result/1\.\d+\.\d+$")
 DEFAULT_TIMEOUT = 30 * 60
-RESULT_SCHEMA = "evaluator-result.schema.json"
 # Placement knows these kinds. A descriptor kind outside the map is refused.
 # The scenario placer is assigned after it is defined.
 PLACERS = {
@@ -63,8 +59,6 @@ PLACERS = {
     "advisory": collect._attach_advisory,
 }
 SUPPORTED_MAJORS = {1}
-# The contract tag must still peel to this commit. A moved tag is refused.
-_PINNED_CONTRACT = ("v1.13.0", "109f25cbe83ad0f01f6f773737c10e7fb5092dec")
 PHASES = ("trial", "media", "both")
 
 
@@ -120,6 +114,7 @@ class Record:
     document: dict | None = None
     documents: list[dict] | None = None
     record_provenance: bool = True
+    grading: str = "none"
 
     def as_dict(self) -> dict:
         return {
@@ -158,10 +153,6 @@ def parse_lines(text: str) -> list[Declaration]:
                 "<owner>/<repo>@<vX.Y.Z-or-commit>/<path>.json. " + _LINE_HINT
             )
         found.append(Declaration(line=line, **match.groupdict()))
-    if not found:
-        raise Refusal(
-            "no declaration lines (blank lines and # comments do not count). " + _LINE_HINT
-        )
     return found
 
 
@@ -261,59 +252,6 @@ def _format_major(value: str) -> int | None:
     return None
 
 
-def _contract() -> Declaration:
-    found = parse_lines(CONTRACT)
-    if len(found) != 1:
-        raise Refusal("the evaluator contract must be one declaration line")
-    return found[0]
-
-
-def _schema_relative(path: str) -> str:
-    prefix = "schema/"
-    if not path.startswith(prefix):
-        raise Refusal(f"{path} is not a schema path")
-    return path[len(prefix) :]
-
-
-def _registry(owner: str, repo: str, commit: str, fetch) -> Registry:
-    """Resolve schema ``$id`` values to the pinned raw files."""
-    prefix = f"https://github.com/{owner}/{repo}/schema/"
-    raw_root = f"https://raw.githubusercontent.com/{owner}/{repo}/{commit}/schema/"
-
-    def retrieve(uri: str):
-        if not uri.startswith(prefix):
-            raise Unretrievable(f"no schema for {uri}")
-        relative = uri[len(prefix) :]
-        if not relative or any(part in {".", ".."} for part in relative.split("/")):
-            raise Unretrievable(relative)
-        try:
-            payload = fetch(raw_root + relative)
-        except NotFound as exc:
-            raise Unretrievable(exc.url) from exc
-        try:
-            document = json.loads(payload)
-        except json.JSONDecodeError as exc:
-            raise Unretrievable(relative) from exc
-        return Resource.from_contents(document, default_specification=DRAFT202012)
-
-    return Registry(retrieve=retrieve)
-
-
-def _read_schema(owner: str, repo: str, commit: str, relative: str, fetch) -> dict:
-    url = f"https://raw.githubusercontent.com/{owner}/{repo}/{commit}/schema/{relative}"
-    try:
-        payload = fetch(url)
-    except NotFound as exc:
-        raise Refusal(f"schema {relative} was not found") from exc
-    try:
-        document = json.loads(payload)
-    except json.JSONDecodeError as exc:
-        raise Refusal(f"schema {relative} is not JSON") from exc
-    if not isinstance(document, dict):
-        raise Refusal(f"schema {relative} is not an object")
-    return document
-
-
 def validate_descriptor(document: dict, schema: dict, registry: Registry) -> None:
     """Refuse a descriptor the pinned schema rejects, or a kind with no placer."""
     try:
@@ -368,33 +306,34 @@ def prepare(
     run=None,
     injected: dict[str, bytes] | None = None,
 ) -> list[Prepared]:
-    """Parse, resolve, fetch, and validate. Nothing is installed."""
+    """Parse, resolve, fetch the descriptors, and validate. Nothing is installed.
+
+    The contract schemas come from the installed livingproof-evaluator package, not the network.
+    """
     fetch = fetch_bytes if fetch is None else fetch
     resolve = resolve_tag if resolve is None else resolve
     run = subprocess.run if run is None else run
     declarations = parse_lines(text)
-    pin = _contract()
-    commit = resolve_ref(pin, resolve=resolve, run=run)
-    pinned_tag, pinned_commit = _PINNED_CONTRACT
-    if pin.ref == pinned_tag and commit != pinned_commit:
-        raise Refusal(f"{pin.repository} tag {pin.ref} is {commit}, not {pinned_commit}")
-    registry = _registry(pin.owner, pin.repo, commit, fetch)
-    implementation = _read_schema(pin.owner, pin.repo, commit, _schema_relative(pin.path), fetch)
-    result_schema = _read_schema(pin.owner, pin.repo, commit, RESULT_SCHEMA, fetch)
+    if not declarations:
+        return []
+    try:
+        schemas = evaluator_schemas.load()
+    except evaluator_schemas.SchemaError as exc:
+        raise Refusal(str(exc)) from exc
     prepared = []
     for declaration in declarations:
         resolved = resolve_ref(declaration, resolve=resolve, run=run)
         raw = _descriptor_bytes(declaration, resolved, fetch, injected)
         document = load_object(raw)
-        validate_descriptor(document, implementation, registry)
+        validate_descriptor(document, schemas.implementation, schemas.registry)
         prepared.append(
             Prepared(
                 declaration=declaration,
                 commit=resolved,
                 digest=hashlib.sha256(raw).hexdigest(),
                 document=document,
-                registry=registry,
-                result_schema=result_schema,
+                registry=schemas.registry,
+                result_schema=schemas.result,
             )
         )
     _refuse_two_graders(prepared)
@@ -644,6 +583,7 @@ def _record(prepared: Prepared, version: str | None, code: int | None, outcome: 
         exit_code=code,
         outcome=outcome,
         evaluator_id=prepared.document["id"],
+        grading=prepared.document["grading"],
         kind=prepared.document.get("kind")
         if isinstance(prepared.document.get("kind"), str)
         else "",
@@ -706,61 +646,6 @@ def _fresh_output(out: Path, evaluator_id: str) -> Path:
     if target.is_symlink() or target.resolve().parent != root:
         raise Refusal(f"{evaluator_id!r} is not a directory directly under the output")
     return target
-
-
-def scenario_catalog(specs_root: Path | None):
-    """Read scenario parameters from ``specs_root`` while a scenario runs.
-
-    None keeps the lookup next to the imported package.
-    """
-    from capability_verifier.scenario_parameters import checkout
-
-    return checkout(specs_root)
-
-
-def _uses_world(manifest: dict) -> bool:
-    from capability_verifier.scenario_parameters import uses_world
-
-    return uses_world(manifest)
-
-
-def _hallway_thresholds(manifest: dict) -> dict:
-    """The walk-hallway limits the trial run reads. The caller writes this file."""
-    from capability_verifier.hallway import ManifestError
-    from capability_verifier.hallway import thresholds as hallway_thresholds
-    from capability_verifier.scenario_parameters import ScenarioParameterError
-
-    try:
-        return hallway_thresholds(manifest)
-    except (
-        ManifestError,
-        ScenarioParameterError,
-        OSError,
-        KeyError,
-        TypeError,
-        ValueError,
-    ) as exc:
-        raise Refusal(f"could not write hallway thresholds: {exc}") from exc
-
-
-def _world_file(manifest: dict, destination: Path) -> Path | None:
-    """The world document for a media run, or None when the scenario has none.
-
-    Walk-hallway has no world document. World-graded scenarios are refused
-    before this is asked to grade them; the file exists so a media run that
-    does have a world document can be invoked.
-    """
-    if not _uses_world(manifest):
-        return None
-    from capability_verifier.hallway import grading_inputs
-
-    world, _parameters = grading_inputs(manifest)
-    if world is None:
-        return None
-    destination.mkdir(parents=True, exist_ok=True)
-    path = destination / "world.json"
-    path.write_text(json.dumps(world) + "\n", encoding="utf-8")
-    return path
 
 
 def _refuse_result_token(arguments) -> None:
@@ -868,107 +753,61 @@ def _execute_scenario(
     timeout: float,
     run,
     phase: str,
+    specs_root: Path | None = None,
+    worlds_root: Path | None = None,
+    thresholds: Path | None = None,
 ) -> Record:
-    """Install and run a scenario descriptor's trial, its media run, or both.
+    """Execute the declared directory-result protocol, without computing any limits.
 
-    ``{result_dir}`` is the directory that phase writes. The trial directory is
-    ``out/<id>`` and the media directory is ``out/<id>-media``. Walk-hallway has
-    no world document, so the media process is not started. A world-graded
-    scenario is refused: it stays on the existing wrapper.
+    Resource placeholders are caller inputs. Missing mandatory inputs refuse before
+    package installation; the verifier never synthesizes them from a robot profile.
     """
-    if phase not in PHASES:
-        raise Refusal(f"scenario phase {phase!r} is not trial, media, or both")
-    manifest = load_object(evidence.read_text(encoding="utf-8"))
-    if _uses_world(manifest):
-        raise Refusal("a world-graded scenario stays on the capability-verifier wrapper")
     descriptor = prepared.document
-    _refuse_result_token(descriptor.get("arguments"))
-    media = descriptor.get("media")
-    if isinstance(media, dict):
-        _refuse_result_token(media.get("arguments"))
-    version = None
-    if phase in {"trial", "both"}:
-        version = install(prepared, work, run)
-        result_dir = _fresh_output(out, descriptor["id"])
-        thresholds_path = work / descriptor["id"] / "thresholds.json"
-        thresholds_path.parent.mkdir(parents=True, exist_ok=True)
-        thresholds_path.write_text(
-            json.dumps(_hallway_thresholds(manifest)) + "\n", encoding="utf-8"
+    stages = [("trial", descriptor)] if phase in {"trial", "both"} else []
+    if phase in {"media", "both"} and isinstance(descriptor.get("media"), dict):
+        if media_dir is not None:
+            stages.append(("media", descriptor["media"]))
+        elif phase == "media":
+            raise Refusal("media phase requires --media-dir")
+    if not stages:
+        raise Refusal("no declared execution stage for the supplied inputs")
+    calls = []
+    for stage, spec in stages:
+        name = descriptor["id"] if stage == "trial" else descriptor["id"] + "-media"
+        result_dir = out / name
+        values = _scenario_values(
+            evidence,
+            result_dir,
+            thresholds=str(thresholds) if thresholds is not None else None,
+            specs_root=str(specs_root) if specs_root is not None else None,
+            worlds_root=str(worlds_root) if worlds_root is not None else None,
+            media_dir=str(media_dir) if media_dir is not None else None,
+            identity=f"git+https://github.com/{prepared.declaration.repository}@{prepared.commit}",
         )
-        command = [
-            str(work / descriptor["id"] / ".venv" / "bin" / "python"),
-            "-m",
-            descriptor["entrypoint"]["module"],
-            *_expand(
-                descriptor["arguments"],
-                _scenario_values(
-                    evidence,
-                    result_dir,
-                    thresholds=str(thresholds_path),
-                ),
-            ),
-        ]
-        trial = _run_process(
+        _refuse_result_token(spec.get("arguments"))
+        args = _expand(spec["arguments"], values)
+        module = spec["entrypoint"]["module"] if stage == "trial" else spec["module"]
+        calls.append((name, module, args))
+    version = install(prepared, work, run)
+    combined = None
+    documents = []
+    for name, module, args in calls:
+        result_dir = _fresh_output(out, name)
+        record = _run_process(
             prepared,
-            command,
+            [str(work / descriptor["id"] / ".venv" / "bin" / "python"), "-m", module, *args],
             result_dir,
             timeout=timeout,
             run=run,
             out=out,
             version=version,
         )
-        if phase == "trial" or trial.outcome != "result":
-            return trial
-    else:
-        trial = None
-    world = _world_file(manifest, work / descriptor["id"])
-    if not _media_ready(descriptor, media_dir, world):
-        if trial is not None:
-            return trial
-        skipped = _record(prepared, version, None, "skipped")
-        return _finish(
-            skipped,
-            None,
-            "skipped",
-            "no world document, so no media run",
-            out,
-        )
-    if version is None:
-        version = install(prepared, work, run)
-    media_dir_out = _fresh_output(out, f"{descriptor['id']}-media")
-    media_spec = descriptor["media"]
-    command = [
-        str(work / descriptor["id"] / ".venv" / "bin" / "python"),
-        "-m",
-        media_spec["module"],
-        *_expand(
-            media_spec["arguments"],
-            _scenario_values(
-                evidence,
-                media_dir_out,
-                media_dir=str(media_dir),
-                world=str(world),
-                identity=(
-                    f"git+https://github.com/{prepared.declaration.repository}@{prepared.commit}"
-                ),
-            ),
-        ),
-    ]
-    media_record = _run_process(
-        prepared,
-        command,
-        media_dir_out,
-        timeout=timeout,
-        run=run,
-        out=out,
-        version=version,
-    )
-    if trial is None:
-        return media_record
-    if media_record.outcome != "result":
-        return media_record
-    trial.documents = (trial.documents or []) + (media_record.documents or [])
-    return trial
+        if record.outcome != "result":
+            return record
+        documents.extend(record.documents or [])
+        combined = record
+    combined.documents = documents
+    return combined
 
 
 def _attach_scenario(bundle: dict, documents: list[dict]) -> None:
@@ -999,26 +838,12 @@ PLACERS["scenario"] = _attach_scenario
 
 
 def route_lines(
-    text: str,
-    evidence: Path,
-    *,
-    fetch=None,
-    resolve=None,
-    run=None,
-    injected: dict[str, bytes] | None = None,
+    text: str, evidence: Path, *, fetch=None, resolve=None, run=None, injected=None
 ) -> str:
-    """``declared`` when a scenario line grades walk-hallway, ``wrapper`` when
-    it is world-graded, and ``skip`` when no scenario line is declared.
-
-    Two ``grading: robot`` lines are refused here, before anything is installed.
-    """
+    """Only explicit declarations select execution. There is no fallback evaluator."""
     prepared = prepare(text, fetch=fetch, resolve=resolve, run=run, injected=injected)
-    manifest = load_object(evidence.read_text(encoding="utf-8"))
-    if not any(item.document.get("kind") == "scenario" for item in prepared):
-        return "skip"
-    if not _uses_world(manifest):
-        return "declared"
-    return "wrapper"
+    load_object(evidence.read_bytes())
+    return "declared" if prepared else "skip"
 
 
 def run_lines(
@@ -1038,15 +863,13 @@ def run_lines(
     kind: str | None = None,
     phase: str = "both",
     specs_root: Path | None = None,
+    worlds_root: Path | None = None,
+    thresholds: Path | None = None,
 ) -> list[Record]:
-    """Validate, install, and run every selected line. Writes provenance under ``out``.
+    """Run selected declarations with explicit caller resources, never implicit checks.
 
-    ``kind`` limits which descriptors are executed. The one-grading check still
-    sees the whole list, and it runs before anything is installed.
-
-    ``specs_root`` is the scenario catalog the caller fetched. A scenario run reads
-    its parameter file from there. Without it the file is looked up next to the
-    imported package, which is wrong when the package is a separate checkout.
+    ``kind`` limits execution, but descriptor validation sees the whole list.
+    Catalog roots and thresholds are passed unchanged; missing required tokens refuse.
     """
     if phase not in PHASES:
         raise Refusal(f"scenario phase {phase!r} is not trial, media, or both")
@@ -1062,19 +885,21 @@ def run_lines(
     records = []
     for item in selected:
         if item.document.get("kind") == "scenario":
-            with scenario_catalog(specs_root):
-                records.append(
-                    _execute_scenario(
-                        item,
-                        evidence=evidence,
-                        media_dir=media_dir,
-                        out=out,
-                        work=workspace,
-                        timeout=timeout,
-                        run=run,
-                        phase=phase,
-                    )
+            records.append(
+                _execute_scenario(
+                    item,
+                    evidence=evidence,
+                    media_dir=media_dir,
+                    out=out,
+                    work=workspace,
+                    timeout=timeout,
+                    run=run,
+                    phase=phase,
+                    specs_root=specs_root,
+                    worlds_root=worlds_root,
+                    thresholds=thresholds,
                 )
+            )
             continue
         if phase == "media":
             continue
@@ -1148,8 +973,12 @@ def _place(bundle_path: Path, records: list[Record]) -> None:
     bundle = load_object(bundle_path.read_text(encoding="utf-8"))
     for record in records:
         if record.kind == "scenario":
-            # Scenario files are what the report reads. A failure here must not
-            # invent an integrity card.
+            if record.outcome != "result" or not record.documents:
+                raise Refusal(
+                    f"declared evaluator {record.evaluator_id}: {record.outcome}: "
+                    f"{record.note or 'no result'}"
+                )
+            # Stored grading results are contract data, not a built-in evaluator.
             if record.documents:
                 _attach_scenario(bundle, record.documents)
             provenance = _scenario_provenance(record)
@@ -1178,12 +1007,8 @@ def _place(bundle_path: Path, records: list[Record]) -> None:
                 record.note or "no result",
             )
             continue
-        collect._attach_not_run(
-            bundle,
-            "failure",
-            record.note or "no result",
-            refused=record.outcome == "refused",
-            evaluator=record.evaluator_id,
+        raise Refusal(
+            f"declared evaluator {record.evaluator_id}: {record.outcome}: {record.note or 'no result'}"
         )
     bundle_path.write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
 
@@ -1201,7 +1026,7 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--lines", type=Path, required=True, help="declaration lines")
     route = commands.add_parser(
         "route",
-        help="print declared, wrapper, or skip for a scenario declaration; do not install",
+        help="print declared or skip for a scenario declaration; do not install",
     )
     route.add_argument("--lines", type=Path, required=True, help="declaration lines")
     route.add_argument("--evidence-manifest", type=Path, required=True)
@@ -1235,9 +1060,11 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help=(
             "the scenario catalog the caller fetched (tools/fetch_hallway_specs.py writes "
-            ".specs-hallway); default: next to the imported package"
+            ".specs-hallway); absent roots are not supplied"
         ),
     )
+    run.add_argument("--worlds-root", type=Path, help="caller-provided world catalog")
+    run.add_argument("--thresholds", type=Path, help="explicit caller input; never computed here")
     run.add_argument("--bundle", type=Path, help="verified bundle manifest to attach results to")
     run.add_argument(
         "--report-dir",
@@ -1272,6 +1099,8 @@ def main(argv: list[str] | None = None) -> int:
             kind=args.kind,
             phase=args.phase,
             specs_root=args.specs_root,
+            worlds_root=args.worlds_root,
+            thresholds=args.thresholds,
         )
     except Refusal as exc:
         print(f"refused: {exc}", file=sys.stderr)

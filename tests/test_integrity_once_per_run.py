@@ -5,8 +5,8 @@ The first trial result of each run carries one copy, in the ordinary
 ``evaluator_results`` list, whether the run has one trial or several and whether
 the result comes from collected files or the declared loader. Runs that share a
 first trial store it once. A bundle with no trial results, or a not-run or
-refused record, never brings back an ``integrity_results`` slot, and a failure
-still marks every run INCONCLUSIVE. The pinned reporter shows the same report
+refused record, never brings back an ``integrity_results`` slot. Collection never
+changes any run conclusion or grade. The pinned reporter shows the same report
 from the ordinary list as it did from the old slot.
 """
 
@@ -19,7 +19,7 @@ import pytest
 from test_collect_integrity import _bundle, _integrity, _robot_grades, _write
 
 from capability_verifier import evaluators
-from capability_verifier.collect import _attach_not_run, collect
+from capability_verifier.collect import collect
 
 ID = "example-integrity"
 
@@ -68,6 +68,7 @@ def _place(bundle: dict, document: dict | list[dict], tmp_path, how: str) -> Non
 def test_each_run_gets_one_copy_on_its_first_trial(ok, how, tmp_path):
     bundle = _two_runs(_bundle(tmp_path)[0])
     grades = _robot_grades(bundle)
+    assessment = copy.deepcopy(bundle["assessment"])
     _place(bundle, [_bound("run-a", ok=ok), _bound("run-b", ok=ok)], tmp_path, how)
     assert "integrity_results" not in bundle["assessment"]
     first_trials = {run["result_ids"][0] for run in bundle["assessment"]["runs"]}
@@ -76,8 +77,7 @@ def test_each_run_gets_one_copy_on_its_first_trial(ok, how, tmp_path):
         result["id"]: int(result["id"] in first_trials) for result in bundle["results"]
     }
     assert _robot_grades(bundle) == grades
-    conclusions = [run.get("conclusion") for run in bundle["assessment"]["runs"]]
-    assert conclusions == ([None, None] if ok else ["INCONCLUSIVE", "INCONCLUSIVE"])
+    assert bundle["assessment"] == assessment
 
 
 def test_runs_sharing_a_first_trial_store_it_once(tmp_path):
@@ -94,24 +94,11 @@ def test_a_bundle_with_no_trial_results_never_brings_back_the_slot(tmp_path):
     bundle["results"] = []
     for run in bundle["assessment"]["runs"]:
         run["result_ids"] = []
+    before = copy.deepcopy(bundle)
     # The result names a run of this bundle; that run just has no trial to carry it.
     evaluators.PLACERS["integrity"](bundle, [_bound("run-a", ok=False)])
     assert "integrity_results" not in bundle["assessment"]
-    assert [run["conclusion"] for run in bundle["assessment"]["runs"]] == ["INCONCLUSIVE"] * 2
-
-
-@pytest.mark.parametrize("refused", [False, True])
-def test_a_not_run_or_refused_record_adds_no_result_document(refused, tmp_path):
-    bundle = _two_runs(_bundle(tmp_path)[0])
-    grades = _robot_grades(bundle)
-    _attach_not_run(bundle, "failure", "no result", evaluator=ID, refused=refused)
-    assessment = bundle["assessment"]
-    assert "integrity_results" not in assessment
-    assert assessment["integrity_not_run"]["evaluator"] == ID
-    assert assessment["integrity_not_run"].get("refused", False) is refused
-    assert sum(_copies(bundle).values()) == 0
-    assert [run["conclusion"] for run in assessment["runs"]] == ["INCONCLUSIVE"] * 2
-    assert _robot_grades(bundle) == grades
+    assert bundle == before
 
 
 @pytest.mark.parametrize("ok", [True, False])
@@ -125,9 +112,6 @@ def test_the_reporter_shows_the_same_report_as_from_the_old_slot(ok, tmp_path):
     document["integrity"]["run"]["id"] = bundle["assessment"]["runs"][0]["run_id"]
     old = copy.deepcopy(bundle)
     old["assessment"]["integrity_results"] = {ID: copy.deepcopy(document)}
-    if not ok:
-        for run in old["assessment"]["runs"]:
-            run["conclusion"] = "INCONCLUSIVE"
     _place(bundle, document, tmp_path, "collected")
     pages = []
     for shape in (old, bundle):

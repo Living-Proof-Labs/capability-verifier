@@ -1,20 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
 """Evaluator results append per document, and a second artifact is a second mark.
 
-Reporter v4.0.11 renders the stored playground bundle. The collector and the
-reporter are unchanged between the one-evaluator and two-evaluator renders.
+These tests check what the collector writes into the bundle: which result documents land
+on which trial, and that the stored assessment is untouched. The reporter owns its HTML, so
+no test here reads its markup. The reporter is only asked to accept and render the bundle.
 """
 
-import importlib.metadata
+import hashlib
 import json
 import re
 import shutil
-import tomllib
 from pathlib import Path
 
 from livingproof_capability_report.assessed import report_from_bundle
 from livingproof_capability_report.core import load_bundle, render
-from livingproof_evaluator_scenario.result import trial_result
 
 from capability_verifier.collect import collect
 
@@ -40,30 +39,49 @@ def _bundle(tmp_path):
     return dest
 
 
+def thresholds_bytes(thresholds):
+    return (json.dumps(thresholds, sort_keys=True) + "\n").encode()
+
+
 def _scenario_documents(bundle_dir):
-    bundle = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
-    thresholds = bundle["results"][0]["provenance"]["thresholds"]
+    """Synthetic contract documents cite the fixture's already-stored evidence."""
+    bundle = json.loads((bundle_dir / "manifest.json").read_text())
+    digest = hashlib.sha256(
+        thresholds_bytes(bundle["results"][0]["provenance"]["thresholds"])
+    ).hexdigest()
     documents = []
     for result in bundle["results"]:
         evidence = result["evidence"][0]
-        observation = json.loads((bundle_dir / evidence["path"]).read_text(encoding="utf-8"))
-        index = result["original_result"]["index"]
         documents.append(
-            trial_result(
-                observation,
-                thresholds,
-                result["id"],
-                seed=("trial", index),
-                inputs=[
-                    {
-                        "role": "observation",
-                        "uri": evidence["path"],
-                        "sha256": evidence["sha256"],
-                    }
+            {
+                "format": "livingproof-evaluator-result/1.1.0",
+                "evaluator": {
+                    "id": "livingproof-scenario",
+                    "kind": "scenario",
+                    "version": "1.0.0",
+                    "display_name": "Scenario",
+                    "icon": ICON,
+                },
+                "descriptor": {
+                    "title": "Scenario",
+                    "short_title": "Scenario",
+                    "icon": ICON,
+                    "icon_accessible_name": "Scenario",
+                    "purpose": "Synthetic fixture result",
+                    "version": "1.0.0",
+                    "tier": "scenario",
+                    "findings": [],
+                },
+                "inputs": [
+                    {"role": "observation", "uri": evidence["path"], "sha256": evidence["sha256"]},
+                    {"role": "thresholds", "uri": "thresholds.json", "sha256": digest},
                 ],
-                started_at=WHEN,
-                completed_at=WHEN,
-            )
+                "timestamps": {"started_at": WHEN, "completed_at": WHEN},
+                "scenario": {
+                    "trial_id": result["id"],
+                    "steps": [{"id": "fixture", "verdict": "PASS", "summary": "Stored fixture"}],
+                },
+            }
         )
     return documents
 
@@ -113,20 +131,14 @@ def _write(root, artifact, name, documents, thresholds=None):
             json.dumps(document, indent=2) + "\n", encoding="utf-8"
         )
     if thresholds is not None:
-        from livingproof_evaluator_scenario.result import thresholds_bytes
-
         (directory / "thresholds.json").write_bytes(thresholds_bytes(thresholds))
 
 
-def _html(bundle_dir):
+def _renders(bundle_dir):
+    """The reporter accepts the collected bundle and renders it. Its markup is not checked."""
     loaded = load_bundle(bundle_dir / "manifest.json")
     report = report_from_bundle(loaded)
-    return render(report, "html")
-
-
-def _ring(page):
-    start = page.index("<svg class='success-ring'")
-    return page[start : page.index("</svg>", start)]
+    assert render(report, "html")
 
 
 def test_a_second_evaluator_artifact_adds_a_mark_without_a_collector_change(tmp_path):
@@ -141,14 +153,18 @@ def test_a_second_evaluator_artifact_adds_a_mark_without_a_collector_change(tmp_
         _limits(bundle_dir),
     )
     bundle = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
+    assessment = json.dumps(bundle["assessment"], sort_keys=True)
     collect(bundle, downloads)
     (bundle_dir / "manifest.json").write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
-    one = _html(bundle_dir)
-    assert "eval-name-full'>Scenario</span>" in one
-    assert "eval-name-full'>Robot health</span>" not in one
-    assert "3 successes, 100%" in one
-    assert "M7 5.5L10.5 9L16.5 3" in one
-    ring = _ring(one)
+    for result in bundle["results"]:
+        stored = result["evaluator_results"]
+        assert [item["evaluator"]["id"] for item in stored] == ["livingproof-scenario"]
+        assert stored[0]["scenario"]["trial_id"] == result["id"]
+        assert stored[0]["evaluator"]["icon"] == ICON
+    run = bundle["assessment"]["runs"][0]
+    assert (run["grade"], run["k"], run["n"]) == ("PASS", 3, 3)
+    assert json.dumps(bundle["assessment"], sort_keys=True) == assessment
+    _renders(bundle_dir)
 
     both_dir = _bundle(tmp_path / "both")
     both_downloads = tmp_path / "both-downloads"
@@ -171,13 +187,15 @@ def test_a_second_evaluator_artifact_adds_a_mark_without_a_collector_change(tmp_
     assert [item["evaluator"]["id"] for item in first] == ["example-health", "livingproof-scenario"]
     assert first[0]["descriptor"]["findings"][0]["text"] == "Camera node crashed."
     assert first[1]["descriptor"]["findings"] == []
+    assert all(
+        [item["evaluator"]["id"] for item in result["evaluator_results"]]
+        == ["livingproof-scenario"]
+        for result in both["results"][1:]
+    )
+    # A second evaluator is a second stored document. It changes no grade or count.
+    assert json.dumps(both["assessment"], sort_keys=True) == assessment
     (both_dir / "manifest.json").write_text(json.dumps(both, indent=2) + "\n", encoding="utf-8")
-    two = _html(both_dir)
-    assert "eval-name-full'>Scenario</span>" in two
-    assert "eval-name-full'>Robot health</span>" in two
-    assert "Camera node crashed." in two
-    assert "3 successes, 100%" in two
-    assert _ring(two) == ring
+    _renders(both_dir)
 
 
 EVALUATOR_PIN = re.compile(
@@ -186,61 +204,10 @@ EVALUATOR_PIN = re.compile(
 )
 
 
-def test_scenario_package_pin_is_a_released_tag():
-    """The declared pin is a full released vX.Y.Z tag, not a commit or branch."""
-    text = (Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
-    match = EVALUATOR_PIN.search(text)
-    assert match, "declared evaluator pin must be a full released vX.Y.Z tag"
-    assert match.group("tag") == "v1.5.3"
-    assert "9c82a0b" not in text
-    assert importlib.metadata.version("livingproof-evaluator-scenario") == "1.5.3"
-
-
 LOCK_SOURCE = re.compile(
     r"https://github\.com/Living-Proof-Labs/livingproof-evaluator-scenario\.git"
     r"\?rev=(?P<tag>v\d+\.\d+\.\d+)(?:#(?P<commit>[0-9a-f]{40}))?"
 )
-
-
-def test_scenario_pin_matches_the_lock_and_workflows_have_no_v1_0_0_fallback():
-    """pyproject, uv.lock and workflows agree on the released tag; no v1.0.0 fallback."""
-    root = Path(__file__).parents[1]
-    pin = EVALUATOR_PIN.search((root / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pin, "declared evaluator pin must be a full released vX.Y.Z tag"
-    tag = pin.group("tag")
-
-    lock = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
-    packages = [
-        item for item in lock["package"] if item["name"] == "livingproof-evaluator-scenario"
-    ]
-    assert len(packages) == 1
-    package = packages[0]
-    assert package["version"] == tag.removeprefix("v")
-    source = LOCK_SOURCE.fullmatch(package["source"]["git"])
-    assert source, package["source"]["git"]
-    assert source.group("tag") == tag
-    assert source.group("commit") is not None
-
-    metadata = next(item for item in lock["package"] if item["name"] == "capability-verifier")
-    declared = next(
-        item
-        for item in metadata["metadata"]["requires-dist"]
-        if item["name"] == "livingproof-evaluator-scenario"
-    )
-    declared_source = LOCK_SOURCE.fullmatch(declared["git"])
-    assert declared_source, declared["git"]
-    assert declared_source.group("tag") == tag
-
-    for path in (root / ".github").rglob("*"):
-        if not path.is_file() or path.suffix == ".pyc" or "__pycache__" in path.parts:
-            continue
-        text = path.read_text(encoding="utf-8")
-        # The scenario evaluator is pinned at v1.5.3; workflows must not fall
-        # back to its old v1.0.0. livingproof-evaluator-run's release is v1.0.0.
-        for match in re.finditer(r"v1\.0\.0", text):
-            window = text[max(0, match.start() - 80) : match.end() + 80]
-            assert "livingproof-evaluator-run" in window, path
-        assert "livingproof-evaluator-scenario.git@" not in text, path
 
 
 def test_two_configurations_keep_their_own_entries_and_grades(tmp_path):
@@ -252,8 +219,8 @@ def test_two_configurations_keep_their_own_entries_and_grades(tmp_path):
     shutil.copytree(STOCK, stock)
     play_docs = _scenario_documents(playground)
     stock_docs = _scenario_documents(stock)
-    assert play_docs[0]["evaluator"]["version"] == "1.5.3"
-    assert stock_docs[0]["evaluator"]["version"] == "1.5.3"
+    assert play_docs[0]["evaluator"]["version"] == "1.0.0"
+    assert stock_docs[0]["evaluator"]["version"] == "1.0.0"
     assert play_docs[0]["evaluator"]["display_name"] == "Scenario"
     assert play_docs[0]["descriptor"]["title"] == "Scenario"
     assert play_docs[0]["descriptor"]["short_title"] == "Scenario"
@@ -299,11 +266,11 @@ def test_two_configurations_keep_their_own_entries_and_grades(tmp_path):
                 )
                 assert document["scenario"]["trial_id"] == result["id"]
         (bundle_dir / "manifest.json").write_text(json.dumps(bundle), encoding="utf-8")
-        return run["grade"], run["k"], run["n"], rows, _html(bundle_dir)
+        _renders(bundle_dir)
+        return run["grade"], run["k"], run["n"], rows
 
-    grade, k, n, rows, page = apply(playground)
+    grade, k, n, rows = apply(playground)
     assert (grade, k, n) == ("PASS", 3, 3)
-    assert "<p class='count'>3 successes, 100%</p>" in page
     assert {trial for trial, _, _ in rows} == {
         "playground-seed-01",
         "playground-seed-02",
@@ -311,12 +278,9 @@ def test_two_configurations_keep_their_own_entries_and_grades(tmp_path):
     }
     assert sum(evaluator == "livingproof-scenario" for _, evaluator, _ in rows) == 3
     assert sum(evaluator == "example-health" for _, evaluator, _ in rows) == 1
-    assert "stock-seed-" not in page
 
-    grade, k, n, rows, page = apply(stock)
+    grade, k, n, rows = apply(stock)
     assert (grade, k, n) == ("FAIL", 0, 3)
-    assert "<p class='count'>0 successes, 0%</p>" in page
-    assert "<p class='count'>3 successes, 100%</p>" not in page
     assert {trial for trial, _, _ in rows} == {"stock-seed-01", "stock-seed-02", "stock-seed-03"}
     assert sum(evaluator == "livingproof-scenario" for _, evaluator, _ in rows) == 3
     assert sum(evaluator == "example-health" for _, evaluator, _ in rows) == 1

@@ -231,21 +231,15 @@ def test_the_evidence_lock_records_the_filled_commit(tmp_path):
     assert replayed["releases"]["verifier"]["commit"] == OTHER_SHA
 
 
-def test_a_tag_only_lock_with_all_four_inputs_passes_repin_check(tmp_path):
+def test_a_tag_only_lock_with_generic_inputs_passes_repin_check(tmp_path):
     robot = tmp_path / "robot"
     body = _lock(verifier_commit=None, verifier_image=False, reporter_image=False, evaluator=None)
-    body["evaluators"] = {
-        "livingproof-evaluator-scenario": {
-            "repository": "Living-Proof-Labs/livingproof-evaluator-scenario",
-            "tag": "v1.5.16",
-        }
-    }
     done, written = _run(robot, body, _pins())
     assert done.returncode == 0, done.stderr
     assert written["releases"]["verifier"]["commit"] == VERIFIER_SHA
     assert written["releases"]["verifier"]["digest"] == "sha256:" + VERIFIER_DIGEST
     assert written["releases"]["reporter"]["digest"] == "sha256:" + REPORTER_DIGEST
-    assert written["evaluators"]["livingproof-evaluator-scenario"]["commit"] == EVAL_SHA
+    assert "evaluators" not in written
     assert _problems(robot) == []
     fresh = json.loads(json.dumps(body))
     stamped = record_resolved_pins(
@@ -257,8 +251,6 @@ def test_a_tag_only_lock_with_all_four_inputs_passes_repin_check(tmp_path):
             "VERIFIER_IMAGE_SOURCE": "input",
             "REPORTER_IMAGE": REPORTER_IMAGE,
             "REPORTER_IMAGE_SOURCE": "input",
-            "EVALUATOR_COMMIT": EVAL_SHA,
-            "EVALUATOR_COMMIT_SOURCE": "input",
         },
     )
     assert stamped["releases"]["verifier"]["commit"] == written["releases"]["verifier"]["commit"]
@@ -443,31 +435,6 @@ def test_empty_image_patterns_are_refused(tmp_path):
     assert "could not load the image patterns from capability_verifier.resolved_pins" in done.stderr
 
 
-@pytest.mark.parametrize("path", ["script", "apply"])
-@pytest.mark.parametrize("shape", ["absent", "no-tag"])
-def test_an_evaluator_commit_without_a_tag_is_refused(tmp_path, path, shape):
-    """livingproof-evaluator-scenario has no default, so a missing tag is refused."""
-    lock = _lock(evaluator=None)
-    if shape == "no-tag":
-        lock["evaluators"] = {
-            "livingproof-evaluator-scenario": {
-                "repository": "Living-Proof-Labs/livingproof-evaluator-scenario",
-            }
-        }
-    if path == "script":
-        done, written = _run(
-            tmp_path / f"{path}-{shape}", lock, {"RESOLVED_EVALUATOR_COMMIT": EVAL_SHA}
-        )
-        assert done.returncode != 0
-        assert "evaluator-commit: lock has no tag" in done.stderr
-        assert "v1.5.0" not in json.dumps(written)
-        scenario = (written.get("evaluators") or {}).get("livingproof-evaluator-scenario") or {}
-        assert "commit" not in scenario
-        return
-    with pytest.raises(SystemExit, match="evaluator-commit: lock has no tag"):
-        apply_resolved_pins(lock, {"RESOLVED_EVALUATOR_COMMIT": EVAL_SHA})
-
-
 def test_the_script_writes_the_verifier_commit_into_the_caller_lock(tmp_path):
     """repin --lock caller-verification.lock.json reads this file when a caller passes it."""
     robot = tmp_path / "robot"
@@ -570,19 +537,16 @@ def test_apply_refuses_a_malformed_commit():
         apply_resolved_pins(lock, {"RESOLVED_VERIFIER_COMMIT": "not-a-sha"})
 
 
-def test_the_stamp_records_the_evaluator_commit():
+def test_resolved_release_pins_do_not_authorize_or_rewrite_evaluator_declarations():
     fresh = _lock(evaluator=None)
-    fresh["evaluators"] = {
-        "livingproof-evaluator-scenario": {
-            "repository": "Living-Proof-Labs/livingproof-evaluator-scenario",
-            "tag": "v1.5.16",
-        }
-    }
+    fresh["evaluators"] = {"caller-owned": {"repository": "Org/declared", "tag": "v1.0.0"}}
+    before = json.loads(json.dumps(fresh))
     stamped = record_resolved_pins(
         fresh,
         {"EVALUATOR_COMMIT": EVAL_SHA, "EVALUATOR_COMMIT_SOURCE": "input"},
     )
-    assert stamped["evaluators"]["livingproof-evaluator-scenario"]["commit"] == EVAL_SHA
+    assert stamped == before
+    assert apply_resolved_pins(fresh, {"RESOLVED_EVALUATOR_COMMIT": EVAL_SHA}) == before
 
 
 def _clear_pin_env(monkeypatch):
@@ -650,3 +614,22 @@ def test_prepare_evidence_inputs_writes_the_filled_lock(tmp_path, monkeypatch):
     evidence = json.loads((robot / "verification.lock.json").read_text())
     assert evidence["format"] == "livingproof-verification-lock/1.0.0"
     assert evidence["releases"]["verifier"]["commit"] == OTHER_SHA
+
+
+def test_canonical_image_through_real_plan_and_lock_check(tmp_path):
+    body = _lock()
+    image = VERIFIER_IMAGE.replace("capability-verifier-hallway", "capability-verifier")
+    body["releases"]["verifier"]["image"] = image.split(":", 1)[0]
+    robot = tmp_path / "robot"
+    done, written = _run(robot, body, _pins(RESOLVED_VERIFIER_IMAGE=image))
+    assert done.returncode == 0, done.stderr
+    assert written["releases"]["verifier"]["image"] == image.split(":", 1)[0]
+    assert _problems(robot) == []
+
+
+@pytest.mark.parametrize("name", ["capability-verifier-extra", "capability-verifier-hallway-extra"])
+def test_other_image_names_refused_by_real_plan(tmp_path, name):
+    image = VERIFIER_IMAGE.replace("capability-verifier-hallway", name)
+    done, written = _run(tmp_path / "robot", _lock(), _pins(RESOLVED_VERIFIER_IMAGE=image))
+    assert done.returncode != 0
+    assert written == _lock()

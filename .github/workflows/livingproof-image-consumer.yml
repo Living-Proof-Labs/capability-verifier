@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Living Proof image consumer smoke
+on:
+  pull_request:
+    paths:
+      - .github/workflows/livingproof-image-consumer.yml
+      - docs/livingproof-image-consumer.md
+      - tools/smoke_livingproof_image.sh
+      - tools/consumer_smoke.py
+      - tools/uv_release_retry.py
+      - tests/test_livingproof_image_consumer.py
+      - tests/declared_fixture.py
+      - tests/fixtures/declared-grader/**
+      - tests/fixtures/evaluator-schemas/**
+      - tests/fixtures/lpv-run-43402628666/**
+      - src/capability_verifier/**
+      - pyproject.toml
+      - uv.lock
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/livingproof-image-consumer.yml
+      - docs/livingproof-image-consumer.md
+      - tools/smoke_livingproof_image.sh
+      - tools/consumer_smoke.py
+      - tools/uv_release_retry.py
+      - tests/test_livingproof_image_consumer.py
+      - tests/declared_fixture.py
+      - tests/fixtures/declared-grader/**
+      - tests/fixtures/evaluator-schemas/**
+      - tests/fixtures/lpv-run-43402628666/**
+      - src/capability_verifier/**
+      - pyproject.toml
+      - uv.lock
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact-id: ${{ steps.fixture.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12.16'
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          version: '0.13.10'
+      - name: Generate the existing retained-fixture bundles (no Reporter install)
+        env:
+          UV_PYTHON_DOWNLOADS: never
+          PYTHONPATH: src
+          LIVINGPROOF_VERIFIER_VERSION: dev
+        run: |
+          export SOURCE_COMMIT="$(git rev-parse HEAD)"
+          python tools/uv_release_retry.py sync --locked --no-dev --no-python-downloads
+          uv run --locked --no-dev --no-sync python tools/consumer_smoke.py "$RUNNER_TEMP/livingproof-image-fixtures"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: fixture
+        with:
+          name: livingproof-image-fixtures-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/livingproof-image-fixtures/
+          if-no-files-found: error
+          retention-days: 7
+  render:
+    needs: fixture
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.fixture.outputs.artifact-id }}
+          path: ${{ runner.temp }}/livingproof-image-fixtures
+          # ID mode nests files under the artifact name unless merged flat.
+          merge-multiple: true
+      - name: Render with the installed Reporter on native Linux, offline
+        run: |
+          bash tools/smoke_livingproof_image.sh "${{ matrix.arch }}" \
+            "$RUNNER_TEMP/livingproof-image-fixtures" "$RUNNER_TEMP/livingproof-image-results"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: livingproof-image-smoke-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/livingproof-image-results/
+          if-no-files-found: error
+          retention-days: 7

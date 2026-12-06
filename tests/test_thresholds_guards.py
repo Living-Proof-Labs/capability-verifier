@@ -22,8 +22,8 @@ ROOT = Path(__file__).parents[1]
 CITED = b'{"limits":{"exit_segment":0.75}}\n'
 OTHER = b'{"limits":{"exit_segment":0.1}}\n'
 SHA256SUMS = (
-    "(cd reports && find . -type f -name thresholds.json -print | sed 's#^\\./##' "
-    '| LC_ALL=C sort | while IFS= read -r file; do sha256sum "$file" >> SHA256SUMS; done)'
+    "(cd reports && find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z "
+    "| xargs -0 sha256sum > SHA256SUMS)"
 )
 
 
@@ -88,3 +88,22 @@ def test_the_report_job_adds_thresholds_to_sha256sums():
     text = (ROOT / ".github/workflows/scenario.yml").read_text(encoding="utf-8")
     assert SHA256SUMS in text
     assert "path: reports/" in text
+
+
+def test_report_manifest_covers_every_citation_and_rendered_file(tmp_path):
+    import subprocess
+
+    report = tmp_path / "reports"
+    (report / "nested folder").mkdir(parents=True)
+    expected = {
+        "thresholds.json": CITED,
+        "nested folder/other citation.json": b'{"sample":1}\n',
+        "report.html": b"<html>rendered</html>\n",
+    }
+    for name, data in expected.items():
+        (report / name).write_bytes(data)
+    (report / "SHA256SUMS").write_text("obsolete\n")
+    subprocess.run(["bash", "-euo", "pipefail", "-c", SHA256SUMS], cwd=tmp_path, check=True)
+    lines = (report / "SHA256SUMS").read_text().splitlines()
+    assert set(lines) == {f"{_digest(data)}  ./{name}" for name, data in expected.items()}
+    subprocess.run(["sha256sum", "--check", "SHA256SUMS"], cwd=report, check=True)

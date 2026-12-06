@@ -1,75 +1,39 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The report job runs ``collect.py`` from a checkout, not from a copy in the workflow.
-
-``scenario.yml`` used to carry a heredoc of ``src/capability_verifier/collect.py``, so every
-collector change was also a workflow edit, and a workflow edit needs the ``workflows``
-permission. The report job now checks out the workflow's own repository at the workflow's
-own commit and runs the file from there. A collector-only change touches no workflow file.
-"""
-
-from __future__ import annotations
+"""Collection belongs to the checked-out verifier's bundle writer, before rendering."""
 
 import ast
+import hashlib
 import json
-import os
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
+from capability_verifier import collect
+from capability_verifier.run import write_bundle
+
 ROOT = Path(__file__).parents[1]
-WORKFLOW_PATH = ROOT / ".github/workflows/scenario.yml"
-WORKFLOW = WORKFLOW_PATH.read_text(encoding="utf-8")
+WORKFLOW = (ROOT / ".github/workflows/scenario.yml").read_text()
 COLLECT_PATH = ROOT / "src/capability_verifier/collect.py"
-CHECKOUT_DIR = "workflow-src"
-COLLECTOR = f"{CHECKOUT_DIR}/src/capability_verifier/collect.py"
-REPORT = yaml.safe_load(WORKFLOW)["jobs"]["report"]["steps"]
-APPEND = "Append each evaluator's result documents"
-RENDER = "Validate, then render"
+JOBS = yaml.safe_load(WORKFLOW)["jobs"]
 
 
-def _step(name: str) -> dict:
-    (found,) = [step for step in REPORT if step.get("name", "").startswith(name)]
-    return found
-
-
-def _index(name: str) -> int:
-    return REPORT.index(_step(name))
-
-
-def test_the_report_job_checks_out_the_workflow_source_before_it_collects():
-    checkouts = [
-        (position, step)
-        for position, step in enumerate(REPORT)
-        if str(step.get("uses", "")).startswith("actions/checkout@")
-    ]
-    assert len(checkouts) == 1, "the report job needs exactly one checkout, of the workflow source"
-    position, step = checkouts[0]
-    assert step["with"] == {
-        "repository": "${{ job.workflow_repository }}",
-        "ref": "${{ job.workflow_sha }}",
-        "path": CHECKOUT_DIR,
+def test_verification_checks_out_locked_source_and_collects_before_report():
+    steps = JOBS["verify"]["steps"]
+    checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@"))
+    assert checkout["with"] == {
+        "repository": "${{ needs.plan.outputs.verifier-repository }}",
+        "ref": "${{ needs.plan.outputs.verifier-commit }}",
         "persist-credentials": False,
     }
-    assert "if" not in step, "the collector must be there for either render step"
-    assert position < _index(APPEND) < _index(RENDER)
-
-
-def test_both_collector_calls_run_the_checked_out_file():
-    calls = []
-    for name in (APPEND, RENDER):
-        calls += [
-            line.strip()
-            for line in _step(name)["run"].splitlines()
-            if "collect" in line and not line.lstrip().startswith("#")
-        ]
-    assert calls == [
-        f"python3 {COLLECTOR} verified/bundle/manifest.json evaluator-results reports",
-    ]
-    assert (ROOT / "src/capability_verifier/collect.py").is_file()
-    assert COLLECTOR == f"{CHECKOUT_DIR}/src/capability_verifier/{COLLECT_PATH.name}"
+    execute = next(s for s in steps if s.get("name") == "Run only declared evaluators")
+    assert steps.index(checkout) < steps.index(execute)
+    assert "python -m capability_verifier.run" in execute["run"]
+    assert "--report-bundle --evaluators evaluators.txt" in execute["run"]
+    assert "verify" in JOBS["report"]["needs"]
+    assert "needs.verify.result == 'success'" in JOBS["report"]["if"]
+    assert all("collect.py" not in s.get("run", "") for s in JOBS["report"]["steps"])
 
 
 def test_the_workflow_carries_no_copy_of_the_collector():
@@ -91,66 +55,80 @@ def test_the_workflow_carries_no_copy_of_the_collector():
         assert not any(workflow[i : i + 6] == window for i in range(len(workflow) - 5)), window
 
 
-def _job_directory(tmp_path: Path, collector_source: str) -> Path:
-    """A report job's workspace: the bundle, one result, and the checkout."""
-    work = tmp_path / "job"
-    (work / "verified" / "bundle").mkdir(parents=True)
-    (work / "verified" / "bundle" / "manifest.json").write_text(
-        json.dumps({"results": [{"id": "trial-01"}]}) + "\n", encoding="utf-8"
-    )
-    results = work / "evaluator-results" / "livingproof-scenario"
-    results.mkdir(parents=True)
-    (results / "trial-01.json").write_text(
-        json.dumps(
-            {
-                "format": "livingproof-evaluator-result/1.1.0",
-                "evaluator": {"id": "livingproof-scenario", "version": "1.2.1"},
-                "inputs": [],
-                "scenario": {"trial_id": "trial-01", "steps": []},
+def _bundle_inputs(tmp_path, monkeypatch):
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    observation = evidence / "trial.json"
+    observation.write_text('{"observed": true}\n')
+    sha = hashlib.sha256(observation.read_bytes()).hexdigest()
+    manifest = {
+        "run_id": "current-run",
+        "configuration": {"name": "stock", "version": "1.0.0"},
+        "robot": {"id": "test-robot"},
+        "world": {"id": "test-world", "version": "1.0.0"},
+        "plan": {},
+        "lock": {
+            "content": {
+                "scenario": "test-capability@1.0.0",
+                "releases": {
+                    "specs": {"repository": "Example/specs", "tag": "v1.0.0", "commit": "a" * 40}
+                },
             }
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    target = work / COLLECTOR
-    target.parent.mkdir(parents=True)
-    target.write_text(collector_source, encoding="utf-8")
-    return work
+        },
+        "trials": {"results": [{"index": 1, "path": "trial.json", "sha256": sha}]},
+    }
+    output = tmp_path / "verified"
+    result = {"decisions": [], "input_sha256": "b" * 64}
+    monkeypatch.setenv("SOURCE_COMMIT", "c" * 40)
+    monkeypatch.setenv("LIVINGPROOF_VERIFIER_VERSION", "1.0.0")
+    return manifest, evidence / "manifest.json", output, result
 
 
-def _run_step(work: Path, name: str) -> subprocess.CompletedProcess:
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    return subprocess.run(
-        ["bash", "-e", "-c", _step(name)["run"]],
-        cwd=work,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+def test_bundle_writer_invokes_current_collector_before_manifest_publication(tmp_path, monkeypatch):
+    args = _bundle_inputs(tmp_path, monkeypatch)
+    observed = []
+
+    def marker(bundle, directory, report_dir):
+        assert directory == args[2] / "evaluators"
+        assert report_dir == args[2] / "reports"
+        assert not (args[2] / "bundle/manifest.json").exists()
+        observed.append(True)
+        bundle["collection_marker"] = "current collector"
+
+    monkeypatch.setattr(collect, "collect", marker)
+    write_bundle(*args)
+    assert observed == [True]
+    stored = json.loads((args[2] / "bundle/manifest.json").read_text())
+    assert stored["collection_marker"] == "current collector"
 
 
-def test_the_step_runs_whatever_collect_py_the_checkout_holds(tmp_path):
-    """A collector-only change reaches the job without any workflow edit."""
-    marker = "COLLECTOR FROM THE CHECKOUT, NOT A COPY"
-    work = _job_directory(tmp_path, f"import sys\nprint({marker!r})\nsys.exit(0)\n")
-    done = _run_step(work, APPEND)
-    assert done.returncode == 0, done.stderr
-    assert marker in done.stdout
+def test_bundle_writer_collects_actual_trial_result_without_assigning_a_grade(
+    tmp_path, monkeypatch
+):
+    args = _bundle_inputs(tmp_path, monkeypatch)
+    results = args[2] / "evaluators/example-observer"
+    results.mkdir(parents=True)
+    document = {
+        "format": "livingproof-evaluator-result/1.1.0",
+        "evaluator": {"id": "example-observer", "version": "1.0.0"},
+        "inputs": [],
+        "scenario": {"trial_id": "stock-seed-01", "steps": []},
+    }
+    (results / "trial.json").write_text(json.dumps(document))
+    write_bundle(*args)
+    stored = json.loads((args[2] / "bundle/manifest.json").read_text())
+    assert stored["results"][0]["evaluator_results"] == [document]
+    assert "decision" not in stored["results"][0]
+    assert "grade" not in stored["assessment"]["runs"][0]
 
 
-def test_the_checked_out_collector_appends_the_result_onto_the_bundle(tmp_path):
-    work = _job_directory(tmp_path, COLLECT_PATH.read_text(encoding="utf-8"))
-    done = _run_step(work, APPEND)
-    assert done.returncode == 0, done.stderr
-    bundle = json.loads((work / "verified/bundle/manifest.json").read_text(encoding="utf-8"))
-    (trial,) = bundle["results"]
-    assert trial["evaluator_results"][0]["scenario"]["trial_id"] == "trial-01"
+def test_collection_failure_prevents_bundle_manifest_publication(tmp_path, monkeypatch):
+    args = _bundle_inputs(tmp_path, monkeypatch)
 
+    def refuse(*args, **kwargs):
+        raise collect.ThresholdCitationError("threshold digest mismatch")
 
-def test_a_missing_checkout_fails_the_step_instead_of_skipping_collection(tmp_path):
-    work = _job_directory(tmp_path, "")
-    shutil.rmtree(work / CHECKOUT_DIR)
-    done = _run_step(work, APPEND)
-    assert done.returncode != 0
-    assert "collect.py" in done.stderr
+    monkeypatch.setattr(collect, "collect", refuse)
+    with pytest.raises(collect.ThresholdCitationError, match="threshold digest mismatch"):
+        write_bundle(*args)
+    assert not (args[2] / "bundle/manifest.json").exists()

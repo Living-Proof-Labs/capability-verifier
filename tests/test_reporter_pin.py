@@ -1,68 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The locked livingproof-capability-report is v4.0.11 and renders advisory facts.
-
-This is the last step of livingproof-capability-report#140: the verifier lock
-picks up the reporter that shows descriptor.facts on a non-integrity card. v4.0.11
-is the first release with capability-report PR 259 and PR 262.
-"""
+"""The installed Reporter still renders retained advisory facts."""
 
 from __future__ import annotations
 
-import importlib.metadata
 import json
 import shutil
-import tomllib
 from pathlib import Path
 
 from livingproof_capability_report.assessed import report_from_bundle
 from livingproof_capability_report.core import load_bundle, render
 
-ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = Path(__file__).parent / "fixtures" / "g1-playground-bundle"
-REPORTER = "livingproof-capability-report"
-TAG = "v4.0.11"
-VERSION = "4.0.11"
-WHEEL = (
-    "https://github.com/Living-Proof-Labs/livingproof-capability-report/releases/"
-    f"download/{TAG}/livingproof_capability_report-{VERSION}-py3-none-any.whl"
-)
-WHEEL_SHA256 = "83f615419e5c73d775aaf230a4ee7e187ec0ebfa2961186ad8134e1be555ddc8"
-
-
-def _declared_url():
-    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    found = [
-        item
-        for item in data["dependency-groups"]["dev"]
-        if isinstance(item, str) and item.startswith(f"{REPORTER} @ ")
-    ]
-    assert len(found) == 1, found
-    return found[0].split(" @ ", 1)[1]
-
-
-def _locked_package():
-    data = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
-    packages = [item for item in data["package"] if item.get("name") == REPORTER]
-    assert len(packages) == 1, packages
-    return packages[0]
-
-
-def test_pyproject_lock_and_installed_reporter_are_v4_0_11():
-    assert _declared_url() == WHEEL
-    package = _locked_package()
-    assert package["version"] == VERSION
-    assert package["source"]["url"] == WHEEL
-    wheels = package["wheels"]
-    assert len(wheels) == 1
-    assert wheels[0]["url"] == WHEEL
-    assert wheels[0]["hash"] == f"sha256:{WHEEL_SHA256}"
-    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
-    root = next(item for item in lock["package"] if item["name"] == "capability-verifier")
-    declared = [
-        item for item in root["metadata"]["requires-dev"]["dev"] if item.get("name") == REPORTER
-    ]
-    assert declared == [{"name": REPORTER, "url": WHEEL}]
-    assert importlib.metadata.version(REPORTER) == VERSION
 
 
 def test_a_non_integrity_facts_row_renders_in_a_report_built_from_a_verifier_bundle(tmp_path):

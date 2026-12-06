@@ -37,15 +37,23 @@ JOB_PERMISSIONS = {
     "report-results": None,
     "release": {"contents": "write"},
     "release-reports": {"contents": "write"},
+    "package-release": {"contents": "read"},
+    "queue-pypi": {"contents": "read", "actions": "write"},
     "hallway-image-tag": {"packages": "read"},
     "hallway-image-build": {"contents": "read", "packages": "write"},
-    "hallway-image-merge": {"contents": "write", "packages": "write"},
+    "hallway-image-merge": {
+        "contents": "write",
+        "packages": "write",
+        "id-token": "write",
+        "attestations": "write",
+    },
     "hallway-image-verify": {"contents": "read"},
     "hallway-image-pr": {"contents": "read"},
     "scenario-e2e-plan": {"contents": "read"},
-    "scenario-e2e": {"contents": "read", "pull-requests": "write"},
+    "scenario-e2e": {"contents": "read"},
     "scenario-e2e-check": {"contents": "read"},
     "wheel-install": None,
+    "functional-python": None,
     "documentation": None,
     "verifier-image-record": None,
     "verification-gate": {},
@@ -421,7 +429,7 @@ def test_verify_gate_still_publishes_for_same_repo_events():
     assert '--publish-check "$PUBLISH_CHECK"' in gate_step["run"]
 
 
-def test_job_permissions_are_unchanged():
+def test_job_permissions_preserve_gates_and_read_only_fixture():
     document = yaml.safe_load((ROOT / ".github/workflows/verify.yml").read_text())
     assert document["permissions"] == {"contents": "read"}
     assert set(document["jobs"]) == set(JOB_PERMISSIONS)
@@ -439,7 +447,7 @@ def test_report_results_reporter_failure_does_not_replace_the_junit_gate():
     assert step["continue-on-error"] is True
     assert step.get("if") == "${{ !cancelled() }}"
     assert gate_step.get("if") == "${{ !cancelled() }}"
-    assert step["with"]["path"] == "native-results/**/archives.xml"
+    assert step["with"]["path"] == "native-results/**/consumer.xml"
     assert "tools/test_results.py" in gate_step["run"]
     assert "--publish-check" in gate_step["run"]
 

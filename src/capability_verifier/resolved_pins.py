@@ -20,7 +20,7 @@ COMMIT = re.compile(r"^[0-9a-f]{40}$")
 SEMVER = r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
 # apply_resolved_pins.sh loads these two strings. Do not copy them into the shell.
 VERIFIER_IMAGE_PATTERN = (
-    rf"^ghcr\.io/living-proof-labs/capability-verifier-hallway:{SEMVER}@sha256:[0-9a-f]{{64}}$"
+    rf"^ghcr\.io/living-proof-labs/capability-verifier(-hallway)?:{SEMVER}@sha256:[0-9a-f]{{64}}$"
 )
 REPORTER_IMAGE_PATTERN = (
     rf"^ghcr\.io/living-proof-labs/livingproof-capability-report:{SEMVER}@sha256:[0-9a-f]{{64}}$"
@@ -66,15 +66,6 @@ def _release(lock: dict, name: str) -> dict:
     return entry
 
 
-def _evaluator(lock: dict) -> dict:
-    evaluators = lock.setdefault("evaluators", {})
-    entry = evaluators.get("livingproof-evaluator-scenario")
-    if not isinstance(entry, dict):
-        entry = {}
-        evaluators["livingproof-evaluator-scenario"] = entry
-    return entry
-
-
 def _require_tag(label: str, tag: object) -> str:
     if not _present(tag):
         raise PinError(f"{label}: lock has no tag")
@@ -84,7 +75,6 @@ def _require_tag(label: str, tag: object) -> str:
 def _check_commit(label: str, given: str, recorded: object, tag: object) -> str:
     if not COMMIT.fullmatch(given):
         raise PinError(f"{label} must be a 40-character lowercase hexadecimal SHA (got {given!r})")
-    # livingproof-evaluator-scenario has no default, so a missing tag is a refusal.
     shown = _require_tag(label, tag)
     if _present(recorded) and recorded != given:
         raise PinError(f"{label} {given} does not match the commit for tag {shown} ({recorded})")
@@ -96,7 +86,7 @@ def _check_image(
 ) -> tuple[str, str, str]:
     if pattern.fullmatch(given) is None:
         requirement = (
-            "ghcr.io/living-proof-labs/capability-verifier-hallway:<semver>@sha256:<64 hex>"
+            "ghcr.io/living-proof-labs/capability-verifier:<semver>@sha256:<64 hex>"
             if release_name == "verifier"
             else (
                 "ghcr.io/living-proof-labs/livingproof-capability-report image, "
@@ -134,7 +124,6 @@ def apply_resolved_pins(lock: dict, environ: dict[str, str] | None = None) -> di
     verifier_commit = env.get("RESOLVED_VERIFIER_COMMIT", "")
     verifier_image = env.get("RESOLVED_VERIFIER_IMAGE", "")
     reporter_image = env.get("RESOLVED_REPORTER_IMAGE", "")
-    evaluator_commit = env.get("RESOLVED_EVALUATOR_COMMIT", "")
     if verifier_commit:
         entry = _release(result, "verifier")
         _check_commit("verifier-commit", verifier_commit, entry.get("commit"), entry.get("tag"))
@@ -153,10 +142,6 @@ def apply_resolved_pins(lock: dict, environ: dict[str, str] | None = None) -> di
         )
         entry["image"] = name
         entry["digest"] = digest
-    if evaluator_commit:
-        entry = _evaluator(result)
-        _check_commit("evaluator-commit", evaluator_commit, entry.get("commit"), entry.get("tag"))
-        entry["commit"] = evaluator_commit
     return result
 
 
@@ -191,8 +176,6 @@ def record_resolved_pins(lock: dict, environ: dict[str, str] | None = None) -> d
         )
         entry["image"] = name
         entry["digest"] = digest
-    if source("EVALUATOR_COMMIT") == "input" and value("EVALUATOR_COMMIT"):
-        _evaluator(result)["commit"] = value("EVALUATOR_COMMIT")
     return result
 
 

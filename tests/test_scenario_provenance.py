@@ -17,7 +17,8 @@ from pathlib import Path
 import pytest
 from test_collect_counts import PATTERN, _layout, _result
 from test_collect_integrity import _bundle, _robot_grades, _write
-from test_evaluators import COMMIT, ROOT, _no_branch, _plant, _resolve, _schema_fetch
+from test_evaluators import COMMIT, ROOT, _no_branch, _plant, _resolve
+from test_evaluators import _result as _validated_result
 
 from capability_verifier import collect as collector
 from capability_verifier.collect import ScenarioProvenanceError, collect
@@ -45,23 +46,30 @@ def _run(calls: list):
             return _no_branch(command, **kwargs)
         if command[0] == "uv" and command[1] == "pip":
             _plant(Path(command[4]), "livingproof-evaluator-scenario", "1.2.3", COMMIT)
+        if "--out" in command:
+            result_dir = Path(command[command.index("--out") + 1])
+            document = _validated_result("livingproof-evaluator-result/1.1.0", EVALUATOR)
+            document["evaluator"]["kind"] = "scenario"
+            del document["integrity"]
+            document["scenario"] = {
+                "trial_id": "playground-seed-01",
+                "steps": [{"id": "fixture", "verdict": "PASS", "summary": "Fixture result."}],
+            }
+            (result_dir / "trial.json").write_text(json.dumps(document), encoding="utf-8")
         return subprocess.CompletedProcess(command, 0, "", "")
 
     return run
-
-
-@pytest.fixture(autouse=True)
-def _thresholds(monkeypatch):
-    monkeypatch.setattr(
-        "capability_verifier.evaluators._hallway_thresholds",
-        lambda manifest: {"time_limit": 1, "lateral_limit": 1, "half_width": 1, "fall_height": 1},
-    )
 
 
 def _loader(tmp_path, phase="trial", world=False, line=LINE, **extra):
     evidence = tmp_path / "manifest.json"
     scenario = "walk-corner@0.1.0" if world else "walk-hallway@0.1.0"
     evidence.write_text(json.dumps({"lock": {"content": {"scenario": scenario}}}) + "\n")
+    thresholds = tmp_path / "caller-thresholds.json"
+    thresholds.write_text(
+        json.dumps({"time_limit": 1, "lateral_limit": 1, "half_width": 1, "fall_height": 1}),
+        encoding="utf-8",
+    )
     out = tmp_path / "out"
     records = run_lines(
         line + "\n",
@@ -70,7 +78,7 @@ def _loader(tmp_path, phase="trial", world=False, line=LINE, **extra):
         work=tmp_path / "work",
         phase=phase,
         kind="scenario",
-        fetch=lambda url: _schema_fetch(url),
+        thresholds=thresholds,
         resolve=_resolve,
         run=_run([]),
         injected={line: SCENARIO.read_bytes()},
@@ -122,10 +130,10 @@ def test_the_record_carries_no_per_phase_outcome(tmp_path):
     assert "outcome" not in record and "exit_code" not in record
 
 
-def test_a_skipped_media_phase_writes_nothing(tmp_path):
-    out, records = _loader(tmp_path, phase="media")
-    assert records[0].outcome == "skipped"
-    assert not (out / FILE).exists()
+def test_a_media_phase_without_media_inputs_refuses_and_writes_nothing(tmp_path):
+    with pytest.raises(Refusal, match="media phase requires --media-dir"):
+        _loader(tmp_path, phase="media")
+    assert not (tmp_path / "out" / FILE).exists()
 
 
 def test_the_existing_provenance_file_is_unchanged(tmp_path):

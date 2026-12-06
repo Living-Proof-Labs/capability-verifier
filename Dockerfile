@@ -4,14 +4,11 @@ FROM python:3.12.12-slim-bookworm AS runtime
 COPY --from=uv /uv /usr/local/bin/uv
 # jq runs apply_resolved_pins.sh during pytest. The development target inherits it.
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl jq && rm -rf /var/lib/apt/lists/*
-# Official, pinned installer verifies the released binary checksum. No Node/npm needed.
+# Verify a pinned architecture-specific Task archive before installing it.
+COPY tools/install_task.sh /tmp/install_task.sh
 RUN --mount=type=secret,id=ca,required=false \
     if [ -s /run/secrets/ca ]; then export CURL_CA_BUNDLE=/run/secrets/ca; fi; \
-    set -eu; \
-    curl --fail --show-error --location https://raw.githubusercontent.com/go-task/task/v3.54.0/install-task.sh -o /tmp/install-task.sh; \
-    echo "e360c4d49273347e8ceb740f98d81d0b8b753de7d1b3c3452bdae7ec54289b99  /tmp/install-task.sh" | sha256sum --check --strict; \
-    sh /tmp/install-task.sh -b /usr/local/bin v3.54.0; \
-    rm /tmp/install-task.sh
+    sh /tmp/install_task.sh && rm /tmp/install_task.sh
 ARG SOURCE_COMMIT
 ENV SOURCE_COMMIT=${SOURCE_COMMIT}
 ARG LIVINGPROOF_VERIFIER_VERSION
@@ -23,12 +20,33 @@ RUN --mount=type=secret,id=ca,required=false \
     if [ -s /run/secrets/ca ]; then export SSL_CERT_FILE=/run/secrets/ca GIT_SSL_CAINFO=/run/secrets/ca; fi; \
     task -t Taskfile.runtime.yml setup
 ENTRYPOINT ["task", "-t", "Taskfile.runtime.yml"]
-CMD ["demo"]
+CMD ["verify"]
 
-# Development container: match the host workspace owner rather than relaxing Git trust.
-FROM runtime AS development
-RUN useradd --create-home --uid 1000 developer
-USER developer
+# Shared development tooling only; the runtime/docs/hallway targets stay independent.
+FROM ghcr.io/living-proof-labs/livingproof:2.8.5-development@sha256:924cbbda21dcf703673aaf0149f48bf83d266beeca933bd214fc62f208395c10 AS development
+USER root
+# jq is required by Verifier's pinned-input shell tests, not the shared base.
+RUN --mount=type=secret,id=ca,required=false set -eu; \
+    ca_dir=; \
+    set --; \
+    if [ -s /run/secrets/ca ]; then \
+      ca_dir="$(mktemp -d)"; \
+      chmod 755 "$ca_dir"; \
+      export DEV_EXTRA_CA=/run/secrets/ca DEV_COMBINED_CA_BUNDLE="$ca_dir/bundle.crt"; \
+      . /usr/local/bin/dev-ca-env.sh; \
+      test "${SSL_CERT_FILE:-}" = "$DEV_COMBINED_CA_BUNDLE"; \
+      chmod 644 "$SSL_CERT_FILE"; \
+      set -- -o "Acquire::https::CAInfo=$SSL_CERT_FILE"; \
+    fi; \
+    apt-get "$@" -o APT::Update::Error-Mode=any update; \
+    apt-get "$@" install -y --no-install-recommends jq; \
+    if [ -n "$ca_dir" ]; then rm -r "$ca_dir"; fi; \
+    rm -rf /var/lib/apt/lists/*
+# A nested uv --directory must select the nested checkout's own environment.
+ENV UV_PROJECT_ENVIRONMENT=.venv UV_PYTHON_DOWNLOADS=never
+ENV PATH="/workspace/verifier/.venv/bin:${PATH}"
+WORKDIR /workspace/verifier
+USER vscode
 
 # Browser tooling is isolated from the existing fixture runtime.
 FROM runtime AS documentation
@@ -50,7 +68,7 @@ RUN set -eu; \
     apt-get -o APT::Update::Error-Mode=any update; \
     apt-get install -y --no-install-recommends ca-certificates git jq libosmesa6; \
     rm -rf /var/lib/apt/lists/*
-ARG LIVINGPROOF_REF=v1.4.9
+ARG LIVINGPROOF_REF=v2.2.23
 ARG ROBOT_REPOSITORY=Living-Proof-Labs/livingproof-unitree-g1
 ARG ROBOT_COMMIT=7cb7b576239c7db6f71db3b239d48912eda243db
 ARG VERIFIER_COMMIT=be50e20ffed0beb18a6c6435e11333912ec48be3
@@ -63,14 +81,14 @@ ARG VERIFICATION_LOCK_URL=https://raw.githubusercontent.com/Living-Proof-Labs/li
 ENV UV_PYTHON_DOWNLOADS=never UV_CACHE_DIR=/opt/uv-cache UV_LINK_MODE=copy \
     MUJOCO_GL=osmesa PYOPENGL_PLATFORM=osmesa \
     PATH=/opt/lpl/bin:$PATH
-# Installed from /tmp/cv so uv pip reads its [tool.uv] override-dependencies (one
-# livingproof-scenario-parameters URL for sim v3.2.5 and evaluator-scenario v1.5.3).
+# Install the checkout with a public Living Proof host that shares its Common version.
 COPY pyproject.toml uv.lock /tmp/cv/
 COPY src /tmp/cv/src
+COPY tools/uv_release_retry.py /tmp/cv/uv_release_retry.py
 RUN set -eu; \
     uv venv -q /opt/lpl; \
-    (cd /tmp/cv && VIRTUAL_ENV=/opt/lpl uv pip install --no-cache -q \
-      "livingproof @ git+https://github.com/Living-Proof-Labs/livingproof@${LIVINGPROOF_REF}" .); \
+    (cd /tmp/cv && VIRTUAL_ENV=/opt/lpl python3 uv_release_retry.py pip install --no-cache -q \
+      --default-index https://pypi.org/simple "livingproof==${LIVINGPROOF_REF#v}" .); \
     rm -rf /tmp/cv; \
     python3 -c 'import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1], timeout=60).read())' \
       "$VERIFICATION_LOCK_URL" > /tmp/lock.json; \

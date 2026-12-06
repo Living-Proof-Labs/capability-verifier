@@ -48,13 +48,13 @@ def test_the_wheel_install_script_installs_a_clean_runtime_only_venv():
     assert "dev group" in text or "dependency-groups" in text or "no dev group" in text
     assert "walk_packages" in text
     assert "refusal.document_schema" in text
-    assert "tools/verify_hallway.py" in text or "verify_hallway.py" in text
+    assert "capability_verifier.run" in text
     assert "evidence-2.0.0" in text
     assert "corner" in text and "g1-stock" in text
     assert "PYTHONPATH" in text
     assert "repo src is on sys.path" in text or "src is on sys.path" in text
-    assert "--overrides" in text
-    assert "override-dependencies" in text
+    assert "--overrides" not in text
+    assert "dependency_overrides" not in text
 
 
 def test_the_built_wheel_includes_package_data_json(tmp_path):
@@ -72,7 +72,7 @@ def test_the_built_wheel_includes_package_data_json(tmp_path):
         cwd=work,
         check=True,
     )
-    wheels = list(out.glob("capability_verifier-*.whl"))
+    wheels = list(out.glob("livingproof_verifier-*.whl"))
     assert len(wheels) == 1, wheels
     with zipfile.ZipFile(wheels[0]) as archive:
         names = set(archive.namelist())
@@ -97,7 +97,7 @@ def test_every_non_python_file_under_src_ships_in_the_wheel(tmp_path):
     )
     out = tmp_path / "dist"
     subprocess.run(["uv", "build", "--wheel", "--out-dir", str(out)], cwd=work, check=True)
-    (wheel,) = out.glob("capability_verifier-*.whl")
+    (wheel,) = out.glob("livingproof_verifier-*.whl")
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
     package = work / "src" / "capability_verifier"
